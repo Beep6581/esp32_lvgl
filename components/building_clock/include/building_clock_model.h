@@ -48,6 +48,7 @@ extern "C" {
 #define BUILDING_CLOCK_MAX_HAZARDS BUILDING_CLOCK_DIGIT_COUNT
 #define BUILDING_CLOCK_MAX_WORKER_ROUTE_NODES BUILDING_CLOCK_MAX_NAV_NODES
 #define BUILDING_CLOCK_MAX_WORKER_ROUTE_EDGES (BUILDING_CLOCK_MAX_WORKER_ROUTE_NODES - 1U)
+#define BUILDING_CLOCK_MAX_ANIMAL_ROUTE_EDGES (BUILDING_CLOCK_MAX_NAV_NODES - 1U)
 
 #define BUILDING_CLOCK_INVALID_ID UINT8_MAX
 #define BUILDING_CLOCK_INVALID_EDGE_ID UINT16_MAX
@@ -882,6 +883,90 @@ typedef struct {
     int8_t direction; /* Facing at release: -1 left, +1 right; throw goes behind. */
 } building_clock_bottle_throw_t;
 
+typedef enum {
+    BUILDING_CLOCK_ANIMALS_DORMANT = 0,
+    BUILDING_CLOCK_ANIMALS_DROP,
+    BUILDING_CLOCK_ANIMALS_WAIT_MOUSE,
+    BUILDING_CLOCK_ANIMALS_EXPLORE,
+    BUILDING_CLOCK_ANIMALS_SEARCH,
+    BUILDING_CLOCK_ANIMALS_ALERT,
+    BUILDING_CLOCK_ANIMALS_CHASE_MOUSE,
+    BUILDING_CLOCK_ANIMALS_EAT,
+    BUILDING_CLOCK_ANIMALS_TRANSFORM,
+    BUILDING_CLOCK_ANIMALS_STARTLED,
+    BUILDING_CLOCK_ANIMALS_CHASE_CAT,
+    BUILDING_CLOCK_ANIMALS_EXIT,
+} building_clock_animal_story_phase_t;
+
+typedef enum {
+    BUILDING_CLOCK_ANIMAL_HIDDEN = 0,
+    BUILDING_CLOCK_ANIMAL_PEEK,
+    BUILDING_CLOCK_ANIMAL_WALK,
+    BUILDING_CLOCK_ANIMAL_RUN,
+    BUILDING_CLOCK_ANIMAL_CLIMB,
+    BUILDING_CLOCK_ANIMAL_SNIFF,
+    BUILDING_CLOCK_ANIMAL_SKID,
+    BUILDING_CLOCK_ANIMAL_EAT,
+    BUILDING_CLOCK_ANIMAL_ALERT,
+    BUILDING_CLOCK_ANIMAL_ROAR,
+    BUILDING_CLOCK_ANIMAL_EXIT_JUMP,
+} building_clock_animal_pose_t;
+
+/* Two incidental animals, never reservation owners or construction entities.
+ * Only the current route is cached; stepping does not search the graph. */
+typedef struct {
+    building_clock_point_t position;
+    building_clock_point_t local_target;
+    building_clock_animal_pose_t pose;
+    uint8_t node_id;
+    uint8_t route_edge_count;
+    uint8_t route_index;
+    uint8_t route_edge_ids[BUILDING_CLOCK_MAX_ANIMAL_ROUTE_EDGES];
+    uint8_t waypoint;
+    uint16_t edge_elapsed_ms;
+    uint16_t edge_duration_ms;
+    uint16_t pause_ms;
+    uint16_t pose_elapsed_ms;
+    uint16_t gait_units;
+    uint16_t jump_elapsed_ms; /* Zero when grounded; position remains the route contact point. */
+    uint16_t jump_duration_ms;
+    int8_t jump_side; /* Zero: platform jump. -1/+1: leap around a ladder. */
+    int8_t facing;
+    int8_t climb_direction;
+    bool visible;
+    bool local_walk;
+} building_clock_animal_t;
+
+typedef struct {
+    building_clock_animal_story_phase_t phase;
+    uint64_t next_start_ms;
+    uint64_t started_ms;
+    uint32_t elapsed_ms;
+    uint32_t phase_elapsed_ms;
+    uint32_t mouse_delay_ms;
+    uint32_t sequences_started;
+    uint32_t sequences_completed;
+    uint32_t routes_planned;
+    uint32_t route_failures;
+    uint16_t ladders_used;
+    uint16_t mouse_jumps;
+    uint16_t cat_jumps;
+    uint8_t animals_exited;
+    uint8_t dropper_worker_id;
+    uint8_t cheese_platform_id;
+    uint8_t cheese_node_id;
+    uint8_t exit_node_id;
+    uint8_t exit_platform_id;
+    int8_t exit_direction;
+    uint8_t waypoints[6];
+    building_clock_point_t cheese_position;
+    building_clock_point_t drop_origin;
+    bool cheese_present;
+    bool mouse_enlarged;
+    building_clock_animal_t mouse;
+    building_clock_animal_t cat;
+} building_clock_animal_story_t;
+
 /* Mutable runtime state. It owns no generated-world geometry. */
 typedef struct {
     uint64_t elapsed_ms;
@@ -900,6 +985,7 @@ typedef struct {
     uint8_t worker_count;
     building_clock_worker_t workers[BUILDING_CLOCK_MAX_WORKERS];
     building_clock_bottle_throw_t bottle_throws[BUILDING_CLOCK_MAX_WORKERS];
+    building_clock_animal_story_t animals;
     /* Slots mirror platform IDs; disabled slots do not own equipment. */
     building_clock_upkeep_station_t upkeep[BUILDING_CLOCK_MAX_PLATFORM_SPANS];
 

@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
+#include "building_clock_animals.h"
 #include "building_clock_generator.h"
 #include "building_clock_geometry.h"
 #include "building_clock_scene.h"
@@ -28,6 +29,7 @@ typedef enum {
     SCENARIO_ROLLOVER,
     SCENARIO_MIDNIGHT,
     SCENARIO_UNFINISHED,
+    SCENARIO_ANIMALS,
     SCENARIO_COUNT,
 } viewer_scenario_t;
 
@@ -54,6 +56,8 @@ typedef struct {
     bool running;
     uint32_t speed;
     bool manual_crane;
+    bool force_animals;
+    bool no_animals;
     uint32_t interrupt_at_ms;
     bool interrupt_done;
     uint64_t next_job_refresh_ms;
@@ -811,34 +815,36 @@ static break_pose_t break_pose(building_clock_worker_state_kind_t state, uint32_
         return blend_break_pose(lowered, raised, ms, 500U);
     if (ms < 1400U)
         return raised;
-    if (ms < 1650U)
+    if (ms < BUILDING_CLOCK_BOTTLE_THROW_START_MS)
         return blend_break_pose(raised, lowered, ms - 1400U, 250U);
-    if (ms < 1950U)
-        return blend_break_pose(lowered, windup, ms - 1650U, 300U);
+    const uint32_t swing_start = BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS;
+    if (ms < swing_start)
+        return blend_break_pose(lowered, windup, ms - BUILDING_CLOCK_BOTTLE_THROW_START_MS, BUILDING_CLOCK_BOTTLE_WINDUP_MS);
     if (ms < BUILDING_CLOCK_BOTTLE_RELEASE_MS)
-        return blend_break_pose(windup, released, ms - 1950U, 200U);
-    if (ms < 2600U)
+        return blend_break_pose(windup, released, ms - swing_start, BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS);
+    if (ms < BUILDING_CLOCK_BOTTLE_RELEASE_MS + 450U)
         return blend_break_pose(released, lowered, ms - BUILDING_CLOCK_BOTTLE_RELEASE_MS, 450U);
     return lowered;
 }
 
 static building_clock_point_t held_bottle_position(uint32_t ms) {
     int x = 6, y = -6;
+    const uint32_t swing_start = BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS;
     if (ms < 500U) {
         x += (int)ms * 8 / 500;
         y -= (int)ms * 12 / 500;
     } else if (ms < 1400U) {
         x = 14;
         y = -18;
-    } else if (ms < 1650U) {
+    } else if (ms < BUILDING_CLOCK_BOTTLE_THROW_START_MS) {
         x = 14 - (int)(ms - 1400U) * 8 / 250;
         y = -18 + (int)(ms - 1400U) * 12 / 250;
-    } else if (ms < 1950U) {
-        x -= (int)(ms - 1650U) * 4 / 300;
-        y -= (int)(ms - 1650U) * 16 / 300;
+    } else if (ms < swing_start) {
+        x -= (int)(ms - BUILDING_CLOCK_BOTTLE_THROW_START_MS) * 4 / (int)BUILDING_CLOCK_BOTTLE_WINDUP_MS;
+        y -= (int)(ms - BUILDING_CLOCK_BOTTLE_THROW_START_MS) * 16 / (int)BUILDING_CLOCK_BOTTLE_WINDUP_MS;
     } else {
-        x = 2 - (int)(ms - 1950U) * 12 / 200;
-        y = -22 + (int)(ms - 1950U) * 5 / 200;
+        x = 2 - (int)(ms - swing_start) * 12 / (int)BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS;
+        y = -22 + (int)(ms - swing_start) * 5 / (int)BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS;
     }
     return (building_clock_point_t){(int16_t)x, (int16_t)y};
 }
@@ -944,6 +950,363 @@ static void draw_bottle_throws(SDL_Renderer* renderer, const building_clock_scen
     }
 }
 
+static void draw_mouse_whiskers(SDL_Renderer* renderer, int x, int y, int facing, unsigned style) {
+    if (style >= 4U) {
+        static const SDL_Color colors[] = {{237, 229, 205, 255}, {184, 188, 201, 255}, {129, 117, 156, 255}};
+        set_color(renderer, colors[style == 10U ? 2U : style >= 7U ? style - 7U : style - 4U]);
+        if (style >= 7U) {
+            (void)SDL_RenderDrawLine(renderer, x + facing * 2, y - 1, x + facing * (style == 10U ? 4 : 3), y - 2);
+            return;
+        }
+        for (int whisker = -1; whisker <= 1; whisker++) {
+            (void)SDL_RenderDrawLine(renderer, x - 1, y - 1 + whisker, x - 5, y - 1 + whisker * 2);
+            (void)SDL_RenderDrawLine(renderer, x + 3, y - 1 + whisker, x + 7, y - 1 + whisker * 2);
+        }
+        return;
+    }
+    set_color(renderer, style == 3U ? (SDL_Color){193, 184, 190, 255} : COLOR_WORKER);
+    if (style == 0U) {
+        (void)SDL_RenderDrawLine(renderer, x + facing * 2, y - 1, x + facing * 4, y - 2);
+        return;
+    }
+    const int length = style == 3U ? 3 : 5;
+    (void)SDL_RenderDrawLine(renderer, x - 1, y - 1, x - length, y - 2);
+    (void)SDL_RenderDrawLine(renderer, x + 2, y - 1, x + length + 1, y - 2);
+    if (style == 2U) {
+        (void)SDL_RenderDrawLine(renderer, x + facing * 2, y, x + facing * 5, y + 1);
+    } else if (style == 3U) {
+        (void)SDL_RenderDrawLine(renderer, x - 1, y + 1, x - length, y + 1);
+        (void)SDL_RenderDrawLine(renderer, x + 2, y + 1, x + length + 1, y + 1);
+    }
+}
+
+static void draw_mouse_whisker_variant(SDL_Renderer* renderer, const building_clock_animal_story_t* story, unsigned whiskers) {
+    const building_clock_animal_t* a = &story->mouse;
+    if (!a->visible)
+        return;
+    const building_clock_point_t jump = building_clock_animal_jump_offset(a);
+    const bool airborne = a->jump_elapsed_ms != 0U;
+    const int d = a->facing, x = a->position.x + jump.x, y = a->position.y + jump.y;
+    const int size = story->mouse_enlarged ? 2 : 1;
+    const unsigned gait = (a->gait_units / 2U) % 4U;
+    const bool moving = airborne || a->pose == BUILDING_CLOCK_ANIMAL_WALK || a->pose == BUILDING_CLOCK_ANIMAL_RUN || a->pose == BUILDING_CLOCK_ANIMAL_EXIT_JUMP;
+    const bool flashing = story->phase == BUILDING_CLOCK_ANIMALS_TRANSFORM && story->phase_elapsed_ms < 1800U;
+    const SDL_Color fur = flashing ? (story->phase_elapsed_ms / 100U) % 2U == 0U ? (SDL_Color){252, 236, 203, 255} : (SDL_Color){226, 131, 173, 255} : (SDL_Color){163, 146, 151, 255};
+    const SDL_Color pink = {225, 149, 151, 255};
+    if (a->pose == BUILDING_CLOCK_ANIMAL_PEEK) {
+        fill_rect(renderer, x - 3, y - 3, 6, 3, fur);
+        fill_rect(renderer, x - 2, y - 5, 2, 2, pink);
+        fill_rect(renderer, x + 2, y - 3, 1, 1, COLOR_WORKER);
+        return;
+    }
+    if (a->pose == BUILDING_CLOCK_ANIMAL_CLIMB && !airborne) {
+        fill_rect(renderer, x - size, y - 7 * size, 2 * size + 1, 6 * size, fur);
+        const int hy = a->climb_direction < 0 ? y - 8 * size : y - 3 * size;
+        fill_rect(renderer, x - 2, hy - 1, 5, 4, fur);
+        fill_rect(renderer, x - 3, hy - 3, 2, 3, pink);
+        fill_rect(renderer, x + d * 2, hy, 1, 1, COLOR_BACKGROUND);
+        fill_rect(renderer, x - 4, y - 5 - (gait < 2U ? 3 : 0), 2, 1, pink);
+        fill_rect(renderer, x + 3, y - 5 - (gait < 2U ? 0 : 3), 2, 1, pink);
+        set_color(renderer, pink);
+        const int tail_y = a->climb_direction < 0 ? y : y - 8 * size;
+        const int tail_direction = a->climb_direction < 0 ? -1 : 1;
+        (void)SDL_RenderDrawLine(renderer, x + 2, tail_y + tail_direction, x + 6, tail_y + tail_direction * 3);
+        (void)SDL_RenderDrawLine(renderer, x + 6, tail_y + tail_direction * 3, x + 7, tail_y + tail_direction * 6);
+        return;
+    }
+    const int bob = moving && gait == 1U ? -1 : 0;
+    const int width = 6 + size * 2, height = 3 + size * 2;
+    fill_rect(renderer, x - width / 2, y - height - 1 + bob, width, height, fur);
+    fill_rect(renderer, x - width / 2 + 1, y - height - 2 + bob, width - 2, 2, fur);
+    const int eating = a->pose == BUILDING_CLOCK_ANIMAL_EAT ? (int)(a->pose_elapsed_ms / 120U % 2U) + 2 : 0;
+    const int sniff = a->pose == BUILDING_CLOCK_ANIMAL_SNIFF ? (int)(a->pose_elapsed_ms / 160U % 2U) : 0;
+    const int nose_x = x + d * (width / 2 + 2), nose_y = y - height + 1 + bob + eating + sniff;
+    fill_rect(renderer, x + d * (width / 2 - 2) - 1, nose_y - 2, 4, 4, fur);
+    fill_rect(renderer, x + d * 2 - 1, nose_y - 4 - size, 2 + size, 3 + size, fur);
+    fill_rect(renderer, x + d * 2, nose_y - 3 - size, 1 + size, 2, pink);
+    fill_rect(renderer, x - d, nose_y - 3, 2, 2, pink);
+    fill_rect(renderer, nose_x, nose_y, 2, 1, pink);
+    fill_rect(renderer, nose_x - d * 2, nose_y - 2, 1, 1, COLOR_BACKGROUND);
+    if (story->mouse_enlarged) {
+        fill_rect(renderer, x - 2, y - 4, 5, 2, COLOR_WORKER);
+        fill_rect(renderer, nose_x - d * 3, nose_y - 4, 3, 1, COLOR_BOOTS);
+        fill_rect(renderer, nose_x, nose_y + 1, 2, 2, COLOR_WORKER);
+    }
+    draw_mouse_whiskers(renderer, nose_x, nose_y, d, whiskers);
+    if (whiskers >= 4U && whiskers < 7U)
+        fill_rect(renderer, nose_x - (d < 0 ? 1 : 0), nose_y - 1, 3, 2, pink);
+    set_color(renderer, pink);
+    const int tail = x - d * (width / 2 + 6 + size);
+    (void)SDL_RenderDrawLine(renderer, x - d * width / 2, y - 2 + bob, tail, y - 1 - (int)(gait % 2U));
+    (void)SDL_RenderDrawLine(renderer, tail, y - 1 - (int)(gait % 2U), tail - d * 2, y - 3);
+    const int stride = airborne ? -1 : moving ? (int)gait - 1 : 0;
+    fill_rect(renderer, x - 3 - stride, y - 1, 3, 1, pink);
+    fill_rect(renderer, x + 2 + stride, y - 1, 3, 1, pink);
+    if (a->pose == BUILDING_CLOCK_ANIMAL_ROAR) {
+        const int paw_y = y - 7 - (int)(a->pose_elapsed_ms / 220U % 2U);
+        fill_rect(renderer, x + d * 6, paw_y, 2, 3, pink);
+        fill_rect(renderer, x + d * 7, paw_y - 2, 3, 1, fur);
+    }
+    if (flashing) {
+        const int pulse = (int)(story->phase_elapsed_ms / 100U % 3U);
+        fill_rect(renderer, x - 12 - pulse, y - 9, 3, 1, COLOR_WORKER_ACTION);
+        fill_rect(renderer, x + 11 + pulse, y - 8, 3, 1, COLOR_WORKER_ACTION);
+        fill_rect(renderer, x - 1, y - 17 - pulse, 1, 3, COLOR_WORKER_ACTION);
+    }
+    if (a->pose == BUILDING_CLOCK_ANIMAL_SKID && a->pose_elapsed_ms < 150U) {
+        fill_rect(renderer, x - d * 6, y - 1, 2, 1, COLOR_BOOTS);
+        fill_rect(renderer, x - d * 9, y - 2, 1, 1, COLOR_ROPE);
+    }
+}
+
+static void draw_mouse(SDL_Renderer* renderer, const building_clock_animal_story_t* story) {
+    draw_mouse_whisker_variant(renderer, story, 10U);
+}
+
+/* Cat-local rectangles mirror about the feet, including their full width. */
+static void cat_patch(SDL_Renderer* renderer, int x, int y, int facing, int left, int top, int width, int height, SDL_Color color) {
+    fill_rect(renderer, x + (facing > 0 ? left : -left - width + 1), y + top, width, height, color);
+}
+
+/* Face alternatives are previewed by the host contact-sheet test. Eleven is
+ * the selected C4-D face; zero retains the original for comparison. */
+static void draw_cat_face_variant(SDL_Renderer* renderer, const building_clock_animal_story_t* story, unsigned face) {
+    const building_clock_animal_t* a = &story->cat;
+    if (!a->visible)
+        return;
+    const SDL_Color fur = {160, 157, 183, 255}, stripes = {90, 73, 116, 255};
+    const SDL_Color cream = {231, 224, 199, 255}, pink = {211, 139, 158, 255}, eyes = {166, 222, 91, 255};
+    const building_clock_point_t jump = building_clock_animal_jump_offset(a);
+    const bool airborne = a->jump_elapsed_ms != 0U;
+    const int x = a->position.x + jump.x, y = a->position.y + jump.y, d = a->facing;
+    const unsigned frame = a->gait_units / 3U % 4U;
+    const bool frightened = story->phase >= BUILDING_CLOCK_ANIMALS_STARTLED;
+    const bool searching = story->phase == BUILDING_CLOCK_ANIMALS_SEARCH;
+    const bool moving = airborne || a->pose == BUILDING_CLOCK_ANIMAL_WALK || a->pose == BUILDING_CLOCK_ANIMAL_RUN || a->pose == BUILDING_CLOCK_ANIMAL_EXIT_JUMP;
+    const bool hunting = !frightened && story->phase >= BUILDING_CLOCK_ANIMALS_CHASE_MOUSE;
+    const bool sitting = !moving && !hunting && !frightened && a->pose == BUILDING_CLOCK_ANIMAL_ALERT;
+    if (a->pose == BUILDING_CLOCK_ANIMAL_PEEK) {
+        fill_rect(renderer, x - 3, y - 4, 7, 4, fur);
+        fill_rect(renderer, x - 3, y - 7, 2, 3, fur);
+        fill_rect(renderer, x + 2, y - 7, 2, 3, fur);
+        cat_patch(renderer, x, y, d, 0, -3, 3, 1, eyes);
+        cat_patch(renderer, x, y, d, 1, -3, 1, 1, COLOR_BACKGROUND);
+        return;
+    }
+    if (a->pose == BUILDING_CLOCK_ANIMAL_CLIMB && !airborne) {
+        fill_rect(renderer, x - 2, y - 13, 5, 10, fur);
+        fill_rect(renderer, x - 1, y - 11, 3, 2, stripes);
+        const int hy = a->climb_direction < 0 ? y - 15 : y - 6;
+        fill_rect(renderer, x - 3, hy, 7, 5, fur);
+        fill_rect(renderer, x - 3, hy - 3, 2, 3, fur);
+        fill_rect(renderer, x + 2, hy - 3, 2, 3, fur);
+        cat_patch(renderer, x, hy, d, 0, 1, 3, 2, eyes);
+        cat_patch(renderer, x, hy, d, 1, 1, 1, 2, COLOR_BACKGROUND);
+        fill_rect(renderer, x + d * 4, hy + 3, 1, 1, pink);
+        fill_rect(renderer, x - 5, y - 10 - (frame < 2U ? 3 : 0), 3, 2, fur);
+        fill_rect(renderer, x + 3, y - 10 - (frame < 2U ? 0 : 3), 3, 2, fur);
+        fill_rect(renderer, x - 4, y - 3 - (frame < 2U ? 2 : 0), 2, 2, fur);
+        fill_rect(renderer, x + 3, y - 3 - (frame < 2U ? 0 : 2), 2, 2, fur);
+        const int tail_y = a->climb_direction < 0 ? y : y - 16;
+        const int tail_direction = a->climb_direction < 0 ? -1 : 1;
+        draw_limb(renderer, x + 2, tail_y + tail_direction * 4, x + 7, tail_y + tail_direction * 7, stripes);
+        draw_limb(renderer, x + 7, tail_y + tail_direction * 7, x + 7, tail_y + tail_direction * 11, fur);
+        fill_rect(renderer, x + 5, tail_y + tail_direction * 12 - (tail_direction > 0 ? 1 : 0), 3, 2, fur);
+        return;
+    }
+    const int bob = moving && frame == 1U ? -1 : 0;
+    /* A shallow, long back and tucked belly keep the adult silhouette lean. */
+    if (sitting) {
+        cat_patch(renderer, x, y, d, -5, -11, 7, 10, fur);
+        cat_patch(renderer, x, y, d, -6, -6, 5, 5, fur);
+        cat_patch(renderer, x, y, d, -5, -10, 3, 2, stripes);
+        cat_patch(renderer, x, y, d, 1, -7, 2, 6, cream);
+        cat_patch(renderer, x, y, d, -6, -1, 10, 1, cream);
+    } else {
+        cat_patch(renderer, x, y, d, -8, -8 + bob, 14, 4, fur);
+        cat_patch(renderer, x, y, d, -7, -9 + bob, 5, 2, fur);
+        cat_patch(renderer, x, y, d, 3, -9 + bob, 4, 4, fur);
+        cat_patch(renderer, x, y, d, -2, -5 + bob, 6, 1, cream);
+        cat_patch(renderer, x, y, d, -5, -9 + bob, 2, 3, stripes);
+        cat_patch(renderer, x, y, d, -1, -8 + bob, 2, 3, stripes);
+        cat_patch(renderer, x, y, d, 3, -9 + bob, 1, 3, stripes);
+        const int stride = airborne ? -1 : moving ? (int)frame - 1 : 0;
+        const int lift = frightened && moving ? (frame < 2U ? 2 : 0) : 0;
+        cat_patch(renderer, x, y, d, -6 - stride, -4, 2, 4 - lift, stripes);
+        cat_patch(renderer, x, y, d, 4 + stride, -5, 2, 5 - (frightened ? 2 - lift : 0), fur);
+        cat_patch(renderer, x, y, d, -7 - stride, -1 - lift, 3, 1, cream);
+        cat_patch(renderer, x, y, d, 4 + stride, -1 - (frightened ? 2 - lift : 0), 3, 1, cream);
+    }
+    const bool look_back = frightened && (a->pose_elapsed_ms / 200U) % 3U == 0U;
+    const int gaze = look_back ? -d : d;
+    const int hx = x + d * (look_back ? 3 : sitting ? 3 : 8);
+    const int hy = y - (sitting ? 13 : searching ? 7 : frightened ? 11 : hunting ? 7 : 9) + bob + (a->pose == BUILDING_CLOCK_ANIMAL_SNIFF ? (int)(a->pose_elapsed_ms / 180U % 2U) : 0);
+    cat_patch(renderer, hx, hy, gaze, -2, -2, 6, 5, fur);
+    if (face == 0U) {
+        cat_patch(renderer, hx, hy, gaze, 1, 1, 4, 2, cream);
+    } else if (face == 1U) {
+        cat_patch(renderer, hx, hy, gaze, 1, 1, 2, 1, cream);
+    } else if (face == 3U) {
+        cat_patch(renderer, hx, hy, gaze, -1, 1, 2, 2, cream);
+        cat_patch(renderer, hx, hy, gaze, 2, 1, 1, 1, cream);
+    }
+    if (face >= 4U) {
+        /* Later eye studies all retain C4's head and ears. */
+        const unsigned style = face >= 8U ? 3U : face - 4U;
+        cat_patch(renderer, hx, hy, gaze, -3, -3, 7, 6, fur);
+        if (frightened) {
+            cat_patch(renderer, hx, hy, gaze, -5, -3, 3, 2, stripes);
+            cat_patch(renderer, hx, hy, gaze, 3, -3, 3, 2, stripes);
+        } else if (hunting && a->pose != BUILDING_CLOCK_ANIMAL_ALERT) {
+            cat_patch(renderer, hx, hy, gaze, -5, -5, 2, 2, fur);
+            cat_patch(renderer, hx, hy, gaze, -4, -4, 5, 2, fur);
+            cat_patch(renderer, hx, hy, gaze, -4, -4, 2, 1, pink);
+            if (style == 1U || style == 3U)
+                cat_patch(renderer, hx, hy, gaze, -6, -4, 2, 1, fur);
+        } else {
+            const int height = style == 0U || style == 3U ? 5 : 4;
+            const int width = style == 1U || style == 2U ? 4 : 3;
+            /* Stepped triangular ears: narrow tips, broad pink-lined bases. */
+            cat_patch(renderer, hx, hy, gaze, -3, -2 - height, 1, height, fur);
+            cat_patch(renderer, hx, hy, gaze, -2, -1 - height, 1, height - 1, fur);
+            cat_patch(renderer, hx, hy, gaze, -3, -height, width, height - 2, fur);
+            cat_patch(renderer, hx, hy, gaze, -2, -height, 1, height - 3, pink);
+            cat_patch(renderer, hx, hy, gaze, 3, -1 - height, 1, height - 1, fur);
+            cat_patch(renderer, hx, hy, gaze, 2, -height, 2, height - 2, fur);
+            cat_patch(renderer, hx, hy, gaze, 4 - width, 1 - height, width, height - 2, fur);
+            cat_patch(renderer, hx, hy, gaze, 2, 1 - height, 1, height - 3, pink);
+        }
+        if (face >= 8U) {
+            const unsigned study = face - 8U;
+            const bool round = study == 0U || study == 2U || (study == 3U && frightened);
+            const int width = study == 0U ? 5 : 6;
+            const int height = study == 0U ? 4 : study == 2U ? 6 : study == 3U && !frightened ? 4 : 5;
+            const int top = height > 4 ? -4 : -3;
+            /* Rounded outlines are stepped pixels, with no filtered edges. */
+            for (int row = 0; row < height; row++) {
+                const bool end = row == 0 || row == height - 1;
+                const int inset = end && (round || study == 3U) ? 1 : 0;
+                cat_patch(renderer, hx, hy, gaze, -1 + inset, top + row, width - inset * 2, 1, eyes);
+            }
+            const int pupil = study == 3U ? 2 : 1;
+            cat_patch(renderer, hx, hy, gaze, pupil, top + (round ? 1 : 0), 1, height - (round ? 2 : 0), COLOR_BACKGROUND);
+            cat_patch(renderer, hx, hy, gaze, 0, top + (round ? 1 : 0), 1, 1, cream);
+            if (study == 3U && hunting) {
+                cat_patch(renderer, hx, hy, gaze, -1, top, 3, 1, stripes);
+                cat_patch(renderer, hx, hy, gaze, -1, top + 1, 1, 1, stripes);
+            }
+        } else if (style == 2U) {
+            cat_patch(renderer, hx, hy, gaze, -3, -2, 2, 3, eyes);
+            cat_patch(renderer, hx, hy, gaze, -2, -2, 1, 3, COLOR_BACKGROUND);
+            cat_patch(renderer, hx, hy, gaze, 1, -2, 3, 3, eyes);
+            cat_patch(renderer, hx, hy, gaze, 2, -2, 1, 3, COLOR_BACKGROUND);
+        } else {
+            const int width = style == 0U ? 4 : 5;
+            const int height = style == 3U || frightened ? 4 : 3;
+            cat_patch(renderer, hx, hy, gaze, -1, -3, width, height, eyes);
+            cat_patch(renderer, hx, hy, gaze, 1, -3, 1, height, COLOR_BACKGROUND);
+            if (style == 3U)
+                cat_patch(renderer, hx, hy, gaze, 0, -3, 1, 1, cream);
+        }
+        if (hunting) {
+            cat_patch(renderer, hx, hy, gaze, -3, -3, 2, 1, stripes);
+            cat_patch(renderer, hx, hy, gaze, -1, -3, 2, 1, stripes);
+            if (style == 1U) {
+                cat_patch(renderer, hx, hy, gaze, -1, -2, 1, 1, stripes);
+                cat_patch(renderer, hx, hy, gaze, 3, -3, 1, 1, stripes);
+            }
+        }
+    } else if (frightened) {
+        /* Flat ears, bulging eyes and an anxious backward glance. */
+        cat_patch(renderer, hx, hy, gaze, -4, -3, 3, 2, stripes);
+        cat_patch(renderer, hx, hy, gaze, 3, -3, 3, 2, stripes);
+        cat_patch(renderer, hx, hy, gaze, 0, -3, 4, 4, cream);
+        cat_patch(renderer, hx, hy, gaze, 1, -2, 3, 3, eyes);
+        cat_patch(renderer, hx, hy, gaze, 2, -2, 1, 3, COLOR_BACKGROUND);
+    } else {
+        if (hunting && a->pose != BUILDING_CLOCK_ANIMAL_ALERT) {
+            cat_patch(renderer, hx, hy, gaze, -4, -4, 2, 2, fur);
+            cat_patch(renderer, hx, hy, gaze, -3, -3, 5, 2, fur);
+            cat_patch(renderer, hx, hy, gaze, -3, -3, 2, 1, pink);
+        } else {
+            /* Upright at rest; the leading ear tips toward a noticed mouse. */
+            cat_patch(renderer, hx, hy, gaze, -2, -5, 2, 3, fur);
+            cat_patch(renderer, hx, hy, gaze, a->pose == BUILDING_CLOCK_ANIMAL_ALERT ? 3 : 2, -4, 2, 3, fur);
+            cat_patch(renderer, hx, hy, gaze, -1, -4, 1, 2, pink);
+        }
+        cat_patch(renderer, hx, hy, gaze, 0, -1, 4, 2, eyes);
+        cat_patch(renderer, hx, hy, gaze, 2, -1, 1, 2, COLOR_BACKGROUND);
+        if (hunting) {
+            cat_patch(renderer, hx, hy, gaze, -1, -2, 2, 1, stripes);
+            cat_patch(renderer, hx, hy, gaze, 1, -1, 1, 1, stripes);
+        }
+    }
+    fill_rect(renderer, hx + gaze * (face == 0U ? 5 : 3), hy + 1, 1, 1, pink);
+    set_color(renderer, face == 2U || face >= 4U ? fur : cream);
+    if (face == 0U) {
+        (void)SDL_RenderDrawLine(renderer, hx + gaze * 3, hy + 1, hx + gaze * 6, hy);
+        (void)SDL_RenderDrawLine(renderer, hx + gaze * 3, hy + 2, hx + gaze * 6, hy + 3);
+    } else {
+        /* Separate short whiskers, not a cream wedge projecting like a beak. */
+        (void)SDL_RenderDrawLine(renderer, hx - gaze * 2, hy + 1, hx - gaze * 4, hy);
+        (void)SDL_RenderDrawLine(renderer, hx - gaze * 2, hy + 2, hx - gaze * 4, hy + 3);
+        if (face != 2U && face < 4U)
+            fill_rect(renderer, hx + gaze * 4, hy + 2, 1, 1, cream);
+    }
+    const int tx = x - d * 7;
+    if (frightened) {
+        draw_limb(renderer, tx, y - 6 + bob, tx - d * 3, y - 12, stripes);
+        draw_limb(renderer, tx - d * 3, y - 12, tx - d * 6, y - 10 - (int)frame, fur);
+        fill_rect(renderer, tx - d * 6, y - 11 - (int)frame, 2, 2, cream);
+    } else if (moving && !searching) {
+        draw_limb(renderer, tx, y - 6 + bob, tx - d * 5, y - 9 + (int)frame, stripes);
+        draw_limb(renderer, tx - d * 5, y - 9 + (int)frame, tx - d * 8, y - 7, fur);
+    } else {
+        /* A clear upright C-shaped tail is part of the feline silhouette. */
+        const int sway = (int)(a->pose_elapsed_ms / 220U % 3U) - 1;
+        draw_limb(renderer, tx, y - 6, tx - d * 4, y - 11, stripes);
+        draw_limb(renderer, tx - d * 4, y - 11, tx - d * 4 + sway, y - 16, fur);
+        draw_limb(renderer, tx - d * 4 + sway, y - 16, tx - d + sway, y - 18, fur);
+        draw_limb(renderer, tx - d + sway, y - 18, tx + d + sway, y - 16, fur);
+        fill_rect(renderer, tx + sway, y - 15, 2, 2, stripes);
+    }
+    if (frightened && a->pose_elapsed_ms / 150U % 3U == 0U) {
+        fill_rect(renderer, hx - gaze * 4, hy - 7, 1, 2, COLOR_DEBUG);
+        fill_rect(renderer, hx - gaze * 5, hy - 5, 1, 1, COLOR_DEBUG);
+    }
+    if (a->pose == BUILDING_CLOCK_ANIMAL_SKID && a->pose_elapsed_ms < 150U) {
+        fill_rect(renderer, x - d * 8, y - 1, 2, 1, COLOR_ROPE);
+        fill_rect(renderer, x - d * 11, y - 2, 1, 1, COLOR_BOOTS);
+    }
+}
+
+static void draw_cat(SDL_Renderer* renderer, const building_clock_animal_story_t* story) {
+    draw_cat_face_variant(renderer, story, 11U);
+}
+
+static void draw_animals(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene) {
+    const building_clock_animal_story_t* s = &scene->state.animals;
+    if (s->phase == BUILDING_CLOCK_ANIMALS_DORMANT)
+        return;
+    if (s->cheese_present) {
+        int x = s->cheese_position.x, y = s->cheese_position.y;
+        if (s->phase == BUILDING_CLOCK_ANIMALS_DROP) {
+            const int t = (int)s->phase_elapsed_ms;
+            x = s->drop_origin.x + (x - s->drop_origin.x) * t / 600;
+            y = s->drop_origin.y + (y - s->drop_origin.y) * t * t / (600 * 600);
+        }
+        const int bites = s->phase == BUILDING_CLOCK_ANIMALS_EAT ? s->phase_elapsed_ms > 800U ? 2 : s->phase_elapsed_ms > 400U ? 1 : 0 : 0;
+        fill_rect(renderer, x - 3 + bites, y - 3, 7 - bites * 2, 3, COLOR_LADDER);
+        if (bites < 2) {
+            fill_rect(renderer, x - 1, y - 5, 4 - bites, 2, COLOR_WORKER_ACTION);
+            fill_rect(renderer, x, y - 2, 1, 1, COLOR_BOOTS);
+            fill_rect(renderer, x + 2, y - 4, 1, 1, COLOR_ROPE);
+        }
+    }
+    draw_cat(renderer, s);
+    draw_mouse(renderer, s);
+}
+
 static void draw_break_props(SDL_Renderer* renderer, const building_clock_worker_t* worker, int x, int y, int direction, break_pose_t pose) {
     const uint32_t ms = break_elapsed_ms(worker);
     if (worker->state == BUILDING_CLOCK_WORKER_SMOKE) {
@@ -981,9 +1344,13 @@ static void draw_break_props(SDL_Renderer* renderer, const building_clock_worker
     }
 }
 
-static void draw_worker(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id) {
+/* Design zero is the unchanged game worker; others are contact-sheet studies. */
+static void draw_worker_design(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id, unsigned design) {
     static const int stride[8] = {-3, -2, 0, 2, 3, 2, 0, -2};
     static const SDL_Color uniforms[3] = {{92, 104, 191, 255}, {74, 143, 151, 255}, {139, 88, 136, 255}};
+    static const SDL_Color coats[5] = {{73, 106, 166, 255}, {118, 143, 118, 255}, {77, 84, 137, 255}, {111, 137, 127, 255}, {130, 100, 153, 255}};
+    static const SDL_Color hats[5] = {{230, 186, 91, 255}, {225, 221, 200, 255}, {178, 91, 92, 255}, {121, 170, 175, 255}, {139, 171, 197, 255}};
+    static const SDL_Color skins[5] = {{224, 167, 128, 255}, {224, 181, 146, 255}, {213, 153, 120, 255}, {220, 180, 153, 255}, {184, 128, 103, 255}};
     const building_clock_worker_t* worker = &scene->state.workers[worker_id];
     const building_clock_job_t* job = worker->current_job_id < BUILDING_CLOCK_MAX_JOBS ? &scene->state.jobs[worker->current_job_id] : NULL;
     const unsigned frame = worker_frame(scene, worker, worker_id);
@@ -1008,36 +1375,76 @@ static void draw_worker(SDL_Renderer* renderer, const building_clock_scene_snaps
                            ? 3
                            : 0;
     const int head_y = y - 16 + crouch;
-    const SDL_Color uniform = uniforms[worker_id % 3U];
-    const SDL_Color helmet = worker_id == 0U ? COLOR_WORKER : COLOR_LADDER;
+    const SDL_Color uniform = design == 0U ? uniforms[worker_id % 3U] : coats[design - 1U];
+    const SDL_Color helmet = design == 0U ? worker_id == 0U ? COLOR_WORKER : COLOR_LADDER : hats[design - 1U];
+    const SDL_Color skin = design == 0U ? COLOR_SKIN : skins[design - 1U];
+    const SDL_Color sleeve = design == 0U ? COLOR_WORKER : design == 1U ? (SDL_Color){171, 107, 100, 255} : design == 3U || design == 5U ? COLOR_LADDER : uniform;
     draw_rope_equipment(renderer, scene, worker_id);
     /* Hard hat, shaded face, nose and tiny moustache distinguish these workers
      * from pale markers even when backed by orange masonry. */
     if (head_tilt) {
         /* Turn the whole head and brim, not just the bottle. */
-        fill_rect(renderer, x - 3, head_y + 1, 6, 6, COLOR_SKIN);
-        fill_rect(renderer, x + direction * 3, head_y + 1, 2, 2, COLOR_SKIN);
+        fill_rect(renderer, x - 3, head_y + 1, 6, 6, skin);
+        fill_rect(renderer, x + direction * 3, head_y + 1, 2, 2, skin);
         fill_rect(renderer, x + direction, head_y + 2, 1, 1, COLOR_BACKGROUND);
         fill_rect(renderer, x - 3, head_y - 2, 6, 3, COLOR_BOOTS);
-        fill_rect(renderer, x - direction * 2 - 1, head_y - 3, 5, 3, helmet);
-        draw_limb(renderer, x - direction * 5, head_y + 3, x + direction * 4, head_y - 1, helmet);
+        if (design == 3U) {
+            fill_rect(renderer, x - direction * 2 - 1, head_y - 2, 5, 2, helmet);
+            draw_limb(renderer, x - direction * 4, head_y + 1, x + direction * 3, head_y - 1, helmet);
+            set_color(renderer, helmet);
+            (void)SDL_RenderDrawLine(renderer, x + direction * 3, head_y - 1, x + direction * 6, head_y - 3);
+        } else {
+            fill_rect(renderer, x - direction * 2 - 1, head_y - 3, 5, 3, helmet);
+            draw_limb(renderer, x - direction * 5, head_y + 3, x + direction * 4, head_y - 1, helmet);
+        }
         fill_rect(renderer, x + direction * 3, head_y + 4, 2, 2, COLOR_BACKGROUND);
     } else {
         fill_rect(renderer, x - 4, head_y - 1, 8, 4, COLOR_BOOTS);
-        fill_rect(renderer, x - 3, head_y - 2, 6, 3, helmet);
-        fill_rect(renderer, x - 5, head_y + 1, 11, 2, helmet);
-        fill_rect(renderer, x - 2, head_y + 3, 5, 4, COLOR_SKIN);
-        fill_rect(renderer, x + direction * 3, head_y + 4, 2, 2, COLOR_SKIN);
+        if (design == 3U) {
+            /* Soft flat cap, with its peak pointing toward the work. */
+            fill_rect(renderer, x - 4, head_y - 1, 8, 3, helmet);
+            fill_rect(renderer, x - 3, head_y - 2, 5, 2, helmet);
+            fill_rect(renderer, x + (direction > 0 ? 2 : -6), head_y + 1, 5, 1, helmet);
+        } else {
+            const int crown = design == 1U ? 8 : design == 2U ? 4 : 6;
+            const int brim = design == 1U ? 13 : design == 2U ? 9 : 11;
+            fill_rect(renderer, x - crown / 2, head_y - 2, crown, 3, helmet);
+            fill_rect(renderer, x - brim / 2, head_y + 1, brim, 2, helmet);
+        }
+        const int jaw = design == 1U ? 7 : design == 2U ? 4 : 5;
+        fill_rect(renderer, x - jaw / 2, head_y + 3, jaw, 4, skin);
+        fill_rect(renderer, x + direction * 3, head_y + 4, design == 2U ? 3 : 2, 2, skin);
         fill_rect(renderer, x + direction, head_y + 3, 1, 1, COLOR_BACKGROUND);
     }
     if (sitting && frame == 0U)
         fill_rect(renderer, x + direction, head_y + 3, 2, 1, COLOR_BOOTS);
-    if ((worker_id & 1U) == 0U)
+    if (design == 0U && (worker_id & 1U) == 0U)
         fill_rect(renderer, x + direction, head_y + 5, 3, 1, COLOR_BOOTS);
-    const int shoulder = worker->passing_side != 0 ? 2 : 3;
+    else if (design == 1U || design == 3U)
+        fill_rect(renderer, x - 1, head_y + 5, 5, 1, COLOR_BOOTS);
+    else if (design == 4U) {
+        fill_rect(renderer, x - 2, head_y + 5, 5, 2, COLOR_WORKER);
+        fill_rect(renderer, x - 1, head_y + 7, 3, 1, COLOR_WORKER);
+    } else if (design == 5U) {
+        fill_rect(renderer, x - 2, head_y + 3, 6, 2, COLOR_BOOTS);
+        fill_rect(renderer, x - 1, head_y + 3, 1, 1, COLOR_WORKER);
+        fill_rect(renderer, x + 2, head_y + 3, 1, 1, COLOR_WORKER);
+    }
+    const int shoulder = worker->passing_side != 0 ? 2 : design == 1U ? 4 : design == 2U ? 2 : 3;
     fill_rect(renderer, x - shoulder, y - 10 + crouch, shoulder * 2 + 1, 6, uniform);
-    fill_rect(renderer, x - 2, y - 10 + crouch, 1, 4, COLOR_WORKER);
-    fill_rect(renderer, x + 2, y - 10 + crouch, 1, 4, COLOR_WORKER);
+    if (design == 1U || design == 5U) {
+        fill_rect(renderer, x - shoulder, y - 10 + crouch, shoulder * 2 + 1, 2, sleeve);
+        fill_rect(renderer, x - 1, y - 10 + crouch, 3, 5, uniform);
+    } else if (design == 2U) {
+        fill_rect(renderer, x - 1, y - 11 + crouch, 3, 2, hats[2]);
+        fill_rect(renderer, x, y - 9 + crouch, 1, 4, COLOR_WORKER);
+    } else if (design == 3U) {
+        fill_rect(renderer, x - 1, y - 10 + crouch, 3, 4, sleeve);
+        fill_rect(renderer, x, y - 9 + crouch, 1, 1, COLOR_BOOTS);
+    } else {
+        fill_rect(renderer, x - 2, y - 10 + crouch, 1, 4, COLOR_WORKER);
+        fill_rect(renderer, x + 2, y - 10 + crouch, 1, 4, COLOR_WORKER);
+    }
     fill_rect(renderer, x, y - 6 + crouch, 2, 2, COLOR_STEEL_DARK);
     const int leg = moving && !climbing ? stride[frame] : 1;
     const int foot_y = climbing ? (frame < 4U ? -3 : 0) : 0;
@@ -1223,16 +1630,22 @@ static void draw_worker(SDL_Renderer* renderer, const building_clock_scene_snaps
         right_x = x + direction * 3;
         right_y = head_y + 2;
     }
-    draw_limb(renderer, x - 2, y - 9 + crouch, left_x, left_y, COLOR_WORKER);
+    if (scene->state.animals.phase == BUILDING_CLOCK_ANIMALS_DROP && worker_id == scene->state.animals.dropper_worker_id && scene->state.animals.phase_elapsed_ms < 450U &&
+        abs(x - scene->state.animals.drop_origin.x) < 12) {
+        const int drop_direction = scene->state.animals.drop_origin.x < worker->position.x ? -1 : 1;
+        right_x = x + drop_direction * 6;
+        right_y = y - 5;
+    }
+    draw_limb(renderer, x - 2, y - 9 + crouch, left_x, left_y, sleeve);
     if (bottle_break || smoking) {
         const int elbow_x = x + direction * break_gesture.elbow_x, elbow_y = y + break_gesture.elbow_y;
         draw_limb(renderer, x + direction * 2, y - 9, elbow_x, elbow_y, uniform);
-        draw_limb(renderer, elbow_x, elbow_y, right_x, right_y, COLOR_WORKER);
+        draw_limb(renderer, elbow_x, elbow_y, right_x, right_y, sleeve);
     } else {
-        draw_limb(renderer, x + 2, y - 9 + crouch, right_x, right_y, COLOR_WORKER);
+        draw_limb(renderer, x + 2, y - 9 + crouch, right_x, right_y, sleeve);
     }
-    fill_rect(renderer, left_x, left_y, 2, 2, COLOR_SKIN);
-    fill_rect(renderer, right_x, right_y, 2, 2, COLOR_SKIN);
+    fill_rect(renderer, left_x, left_y, 2, 2, skin);
+    fill_rect(renderer, right_x, right_y, 2, 2, skin);
     if (bottle_break || smoking)
         draw_break_props(renderer, worker, x, y, direction, break_gesture);
     if (carrying && !climbing) {
@@ -1256,6 +1669,12 @@ static void draw_worker(SDL_Renderer* renderer, const building_clock_scene_snaps
         (void)snprintf(label, sizeof(label), "%u", worker_id);
         draw_text(renderer, x + 7, y - 20, 1, COLOR_WORKER, label);
     }
+}
+
+static void draw_worker(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id) {
+    /* Stable IDs keep each worker's appearance through job changes/replay.
+     * Even IDs wear hard hats; odd IDs wear flat caps. No stored appearance. */
+    draw_worker_design(renderer, scene, worker_id, show_id, worker_id % 2U == 0U ? 0U : 3U);
 }
 
 static void draw_navigation(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene, const viewer_overlays_t* overlays) {
@@ -1381,6 +1800,7 @@ static void render_scene(SDL_Renderer* renderer, viewer_t* viewer) {
         }
     }
     draw_bottle_throws(renderer, &viewer->scene);
+    draw_animals(renderer, &viewer->scene);
     draw_date(renderer, &viewer->scene);
     if (viewer->overlays.status) {
         draw_status(renderer, viewer);
@@ -1430,6 +1850,7 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
         return false;
     }
     viewer->simulation.crane_enabled = !viewer->manual_crane;
+    viewer->simulation.animals_enabled = !viewer->no_animals;
     viewer->interrupt_done = false;
     uint8_t from_hour;
     uint8_t from_minute;
@@ -1442,7 +1863,12 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
     viewer->simulation.state.date = (building_clock_date_t){.year = 1984U, .month = 10U, .day = 26U, .weekday = 5U};
     viewer->next_job_refresh_ms = viewer->scenario == SCENARIO_STABLE ? 5000U : 1000U;
     viewer->next_minute_ms = 60000U;
-    if (viewer->scenario != SCENARIO_STABLE && building_clock_simulation_set_time(&viewer->simulation, &viewer->world, to_hour, to_minute) != BUILDING_CLOCK_SIMULATION_OK) {
+    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS &&
+        building_clock_simulation_set_time(&viewer->simulation, &viewer->world, to_hour, to_minute) != BUILDING_CLOCK_SIMULATION_OK) {
+        return false;
+    }
+    if ((viewer->force_animals || viewer->scenario == SCENARIO_ANIMALS) && !building_clock_animals_trigger(&viewer->simulation, &viewer->world)) {
+        fprintf(stderr, "Cannot start cat-and-mouse story in this world/state\n");
         return false;
     }
     printf("World seed=%016" PRIx64 " version=%" PRIu32 " attempt=%u topology=%s nodes=%u edges=%u%s\n", viewer->world.replay.root_seed, viewer->world.replay.generator_version,
@@ -1508,11 +1934,9 @@ static bool save_png(SDL_Surface* surface, const char* path) {
     png_init_io(png, file);
     png_set_IHDR(png, info, (png_uint_32)rgba->w, (png_uint_32)rgba->h, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
     png_write_info(png, info);
-    png_bytep rows[BUILDING_CLOCK_WORLD_HEIGHT];
     for (int y = 0; y < rgba->h; y++) {
-        rows[y] = (png_bytep)((uint8_t*)rgba->pixels + y * rgba->pitch);
+        png_write_row(png, (png_bytep)((uint8_t*)rgba->pixels + y * rgba->pitch));
     }
-    png_write_image(png, rows);
     png_write_end(png, info);
     png_destroy_write_struct(&png, &info);
     (void)fclose(file);
@@ -1548,6 +1972,7 @@ static void print_controls(void) {
     puts("Controls: SPACE pause | . / RIGHT step 50ms | R replay | N next seed");
     puts("          0 stable | 1 14:37->14:38 | 2 14:59->15:00 | 3 23:59->00:00");
     puts("          4 continuous: advance minute every 60 simulated seconds, even if unfinished | M next minute now");
+    puts("          C restart cat-and-mouse story now (no worker resources reserved)");
     puts("          TAB status | V navigation | I node IDs | L locations | H hazards | W worker routes | D digit areas");
     puts("          S timestamped PNG screenshot | + / = / - speed (1x-8x) | ESC quit");
 }
@@ -1556,13 +1981,17 @@ static void print_help(const char* program) {
     printf("Usage: %s [options]\n", program);
     puts("  --help, -h                 Show options and interactive controls; exit");
     puts("  --seed N                   Fixed root seed (decimal or 0x hexadecimal)");
-    puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous");
+    puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous, animals");
     puts("                             unfinished is an alias for continuous (keyboard 4)");
     puts("  --no-crane                 Disable new crane dispatch for manual-only comparison");
+    puts("  --cat-mouse                Trigger one story immediately in any scenario/replay");
+    puts("  --no-animals               Disable automatic incidental stories for comparisons");
+    puts("  --animal-check             Render and check one complete cat-and-mouse story");
     puts("  --interrupt-at-ms N         Advance target once at N ms (multiple of 50)");
     puts("  --duration-ms N             Screenshot time or sequence duration in simulated ms");
     puts("  --screenshot FILE           Save a headless capture; .png selects PNG, otherwise BMP");
     puts("  --sequence DIR              Save numbered PNG frames to an existing directory");
+    puts("                             animals sequences default to a complete story (240 s cap)");
     puts("  --frame-ms N                Sequence interval (default 100; positive multiple of 50)");
     puts("  --all-overlays              Start with all debug overlays enabled");
     puts("  --animation-check           Run character animation checks and exit");
@@ -1589,6 +2018,11 @@ static void handle_key(viewer_t* viewer, SDL_Surface* surface, SDL_Keycode key) 
         break;
     case SDLK_r:
         (void)reset_viewer(viewer, false);
+        break;
+    case SDLK_c:
+        building_clock_animals_cancel(&viewer->simulation);
+        if (!building_clock_animals_trigger(&viewer->simulation, &viewer->world))
+            puts("Cat-and-mouse could not start: no free-handed worker on a suitable platform yet");
         break;
     case SDLK_n:
         viewer->root_seed += NEXT_SEED_DELTA;
@@ -1731,6 +2165,8 @@ static int run_diagnostics(uint32_t count) {
 }
 
 static viewer_scenario_t parse_scenario(const char* name) {
+    if (strcmp(name, "animals") == 0)
+        return SCENARIO_ANIMALS;
     if (strcmp(name, "unfinished") == 0 || strcmp(name, "continuous") == 0) {
         return SCENARIO_UNFINISHED;
     }
@@ -1826,6 +2262,34 @@ static bool check_character_animation(SDL_Renderer* renderer, SDL_Surface* canva
     return true;
 }
 
+static bool check_animal_story(SDL_Renderer* renderer, viewer_t* viewer) {
+    unsigned phases = 1U;
+    while (viewer->simulation.state.animals.sequences_completed == 0U && viewer->simulation.state.elapsed_ms < 240000U) {
+        const building_clock_animal_story_phase_t previous = viewer->simulation.state.animals.phase;
+        const uint16_t mouse_jumps = viewer->simulation.state.animals.mouse_jumps, cat_jumps = viewer->simulation.state.animals.cat_jumps;
+        advance_viewer(viewer, VIEW_STEP_MS);
+        phases |= 1U << viewer->simulation.state.animals.phase;
+        if (previous != viewer->simulation.state.animals.phase) {
+            const building_clock_animal_story_t* s = &viewer->simulation.state.animals;
+            printf("Animal phase: ms=%u phase=%u mouse=%d,%d cat=%d,%d\n", s->elapsed_ms, s->phase, s->mouse.position.x, s->mouse.position.y, s->cat.position.x, s->cat.position.y);
+        }
+        const building_clock_animal_story_t* s = &viewer->simulation.state.animals;
+        if (mouse_jumps != s->mouse_jumps || cat_jumps != s->cat_jumps) {
+            const bool mouse = mouse_jumps != s->mouse_jumps;
+            const building_clock_animal_t* a = mouse ? &s->mouse : &s->cat;
+            printf("Animal jump: ms=%u animal=%s at=%d,%d side=%d duration=%u\n", s->elapsed_ms, mouse ? "mouse" : "cat", a->position.x, a->position.y, a->jump_side, a->jump_duration_ms);
+        }
+        render_scene(renderer, viewer);
+    }
+    const building_clock_animal_story_t* story = &viewer->simulation.state.animals;
+    if (phases != 4095U || story->sequences_completed != 1U || story->animals_exited != 2U || story->cheese_present || story->route_failures != 0U) {
+        fprintf(stderr, "Incomplete animal story: phases=%u phase=%u completed=%u time=%u\n", phases, story->phase, story->sequences_completed, story->elapsed_ms);
+        return false;
+    }
+    printf("Complete cat-and-mouse visual test: %u ms, %u route queries, %u ladder traversals\n", story->elapsed_ms, story->routes_planned, story->ladders_used);
+    return true;
+}
+
 int main(int argc, char** argv) {
     viewer_t viewer = {
         .root_seed = DEFAULT_SEED,
@@ -1840,6 +2304,7 @@ int main(int argc, char** argv) {
     const char* sequence_directory = NULL;
     const char* animation_sheet = NULL;
     bool animation_check = false;
+    bool animal_check = false;
     uint32_t frame_ms = 100U;
     uint32_t duration_ms = 0U;
     uint32_t diagnostic_count = 0U;
@@ -1857,6 +2322,14 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(argv[argument], "--no-crane") == 0) {
             viewer.manual_crane = true;
+        } else if (strcmp(argv[argument], "--cat-mouse") == 0) {
+            viewer.force_animals = true;
+        } else if (strcmp(argv[argument], "--no-animals") == 0) {
+            viewer.no_animals = true;
+        } else if (strcmp(argv[argument], "--animal-check") == 0) {
+            animal_check = true;
+            viewer.scenario = SCENARIO_ANIMALS;
+            viewer.force_animals = true;
         } else if (strcmp(argv[argument], "--interrupt-at-ms") == 0 && argument + 1 < argc) {
             viewer.interrupt_at_ms = (uint32_t)strtoul(argv[++argument], NULL, 0);
             if (viewer.interrupt_at_ms % VIEW_STEP_MS != 0U) {
@@ -1888,6 +2361,12 @@ int main(int argc, char** argv) {
     if (diagnostic_count > 0U) {
         return run_diagnostics(diagnostic_count);
     }
+    if (viewer.no_animals && (viewer.force_animals || viewer.scenario == SCENARIO_ANIMALS)) {
+        fprintf(stderr, "--no-animals cannot be combined with an immediate animal story\n");
+        return 2;
+    }
+    if (viewer.scenario == SCENARIO_ANIMALS && sequence_directory != NULL && duration_ms == 0U)
+        duration_ms = 240000U;
     if (!reset_viewer(&viewer, true)) {
         return 1;
     }
@@ -1903,9 +2382,11 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
-    if (animation_check || sequence_directory != NULL) {
+    if (animation_check || animal_check || sequence_directory != NULL) {
         bool success = true;
-        if (animation_check) {
+        if (animal_check) {
+            success = check_animal_story(renderer, &viewer);
+        } else if (animation_check) {
             success = check_character_animation(renderer, canvas, &viewer, animation_sheet);
         } else if (frame_ms == 0U || frame_ms % VIEW_STEP_MS != 0U) {
             fprintf(stderr, "Sequence interval must be a positive multiple of 50 ms\n");
@@ -1921,7 +2402,7 @@ int main(int argc, char** argv) {
                     success = false;
                     break;
                 }
-                if (elapsed == duration_ms)
+                if (elapsed == duration_ms || (viewer.scenario == SCENARIO_ANIMALS && viewer.simulation.state.animals.sequences_completed != 0U))
                     break;
                 const uint32_t delta = duration_ms - elapsed < frame_ms ? duration_ms - elapsed : frame_ms;
                 advance_viewer(&viewer, delta);

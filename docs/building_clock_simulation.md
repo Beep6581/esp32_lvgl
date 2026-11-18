@@ -1,14 +1,17 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed against the uncommitted living-site and functional-crane refinement after `3ead7c4`
-on `buildclock`, 2026-11-16.
+Reviewed on `buildclock`, 2026-11-18, including the animal-story/character
+checkpoint following `5599495`. The animal ladder-junction regression remains
+unresolved; this document does not imply a completely passing release.
 
 ## Current implementation and ChatGPT handoff
 
-Read this document for architecture/design, [throughput](building_clock_throughput.md)
-for current measurements and diagnostic commands, and
-[visual overview](building_clock_visual_overhaul.md) for presentation and review.
+Read this document for architecture/design and the
+[visual overview and ChatGPT report](building_clock_visual_overhaul.md) for
+current measurements, known failures and presentation review. The standalone
+throughput document has been removed. Diagnostic commands are also in the host
+README.
 Requirements expressed as future goals are not claims of implemented behavior.
 
 - Implemented: version-6 generation/validation/selection, bounded navigation,
@@ -19,9 +22,10 @@ Requirements expressed as future goals are not claims of implemented behavior.
   shared maintenance kits, actual dust patches, girder servicing, beam checks,
   brief paired drawing reviews and tea stops. These bounded platform excursions
   yield to recovery, construction and hazards without teleporting workers/tools.
-- The 32-root single-digit target is met in the current v6 batch: 89/96 (92.7%)
-  fully stable within 60 seconds with six plus relief. Before individual-brick
-  collapse it was 89/96; before site recovery, 93/96 (96.9%).
+- The last full 32-root single-digit benchmark achieved 87/96 (90.6%)
+  fully stable within 60 seconds with six plus relief (fixed nine: 92/96).
+  It was not rerun after the latest bottle/art changes; the fresh throughput
+  smoke test passes. Earlier 89/96 and 93/96 figures are historical.
   This is not a guarantee for arbitrary worlds or multi-digit changes.
 - Functional equipment: self-managed rope clamps/harnesses, optional idle
   winching, installed temporary access and worker-operated rubble trolleys.
@@ -31,7 +35,9 @@ Requirements expressed as future goals are not claims of implemented behavior.
   hoist and loading estimates. No receiving builder is required to land real kits
   on roof receiving trestles; manual transport remains the default/fallback.
   Lifts, structural-kit cart delivery and worker rides remain deferred.
-- Firmware compilation is verified, but Building Clock application-mode wiring,
+- Earlier firmware compilation was verified, but the current checkpoint's
+  build stopped before compilation at the read-only external dependency cache.
+  Building Clock application-mode wiring,
   the ESP32 renderer, live calendar updates and a minute-ahead scheduler remain
   deferred. The viewer supplies explicit HH:MM targets and a fixed demo date.
 - The latest accepted presentation keeps short/wide masonry digits and the C64
@@ -40,6 +46,12 @@ Requirements expressed as future goals are not claims of implemented behavior.
 - Preserve deterministic replay, fixed storage, actual generated routes, safe
   evacuation, and the existing display configuration. Next work requires its
   own task; do not treat older diagnostic recommendations as an active request.
+- The independent cat-and-mouse story, selected C4-D grey/purple cat, original
+  lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
+  Ten viewer tests pass; core tests pass 16/17, with a known animal overlap at
+  a ladder junction. See the visual report for the seed and continuation point.
+  Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
+  actual release timing follows the shared animation constants.
 
 Version 6 removes generated standalone vertical support girders and their
 drawing code. Platforms/girders are horizontal; yellow ladders provide vertical
@@ -568,9 +580,10 @@ Visible brick order follows narrow vertical strips from lower to upper courses.
 Placement progress records the installed prefix, so the same geometry is used
 by rope work, the viewer, and interrupted collapse. No independent brick physics
 is introduced. The throughput correction and its remaining limitations are
-recorded in [the throughput report](building_clock_throughput.md). The measured
-single-digit <=60-second rate is now 96.9% across the representative 32-root
-batch; minute input remains independent of completion, including outliers.
+recorded in the [visual report](building_clock_visual_overhaul.md). The older
+96.9% result predates subsequent site handling changes; the last full measured
+single-digit <=60-second rate is 90.6%. Minute input remains independent of
+completion, including outliers.
 
 ## 10. Build pacing
 
@@ -720,6 +733,64 @@ Additional low-rate incidental events remain design ideas, not all implemented:
 
 Incidental events have strict time limits and cannot block milestone-critical
 work.
+
+### Implemented incidental cat-and-mouse story
+
+`building_clock_animals.c` owns a separate fixed-capacity story in semantic
+simulation state. A private PCG32 stream is initialized from the world's
+cosmetic seed; consuming it cannot perturb worker, scheduling or transition
+random streams. The normal start-to-start interval is 9-11 simulated minutes.
+If no free-handed worker stands on a suitable platform, starting is postponed
+without assigning or preempting worker work.
+
+The phases are drop, delay, mouse exploration, cat search, notice, cat pursuit,
+eating, flashing growth, startled reaction, reversed pursuit and exit. The
+cheese is dropped about 22 design units away, clamped/flipped to the real
+platform, and retains that position until eaten. Eating starts immediately on
+arrival and lasts 1200 ms, without waiting for the cat. Minute rollovers
+do not cancel the story. Explicit cancellation/reset hides both animals and
+clears their cached routes without touching any construction resources.
+
+Animals use only existing permanent walk/climb geometry. Setup finds its
+connected component and selects varied real waypoints. Route changes use the
+existing bounded route finder with temporary and machinery edges disabled;
+only each current edge-ID sequence is cached. Routes are queried at bounded
+waypoint/avoidance changes, not searched continuously for every animation frame.
+There are no worker reservations, runtime ladder additions or allocations.
+Two-animal clearance checks can trigger deterministic evasive jumps for the
+fleeing actor and pauses/backsteps for its pursuer. These do not affect workers.
+Local sniff/eating stances stay on their real platform and physically walk
+back to graph anchors before further travel. The cat enters away from the
+cheese and flees away from the enlarged mouse. Both leave through an existing
+outer platform endpoint, followed by a short gravity-driven off-screen leap,
+not a fictitious walkable surface over a gap.
+
+The existing scene snapshot copies all animal positions, poses, gait counters,
+facing, climb directions and story timing. The SDL viewer derives paws, ears,
+heads, tails, cheese bites and transformation flashes without writing back to
+simulation state. Worker drop gestures are presentation only; the story never
+changes worker jobs, inventories, scheduling, navigation ownership or equipment.
+
+The public boundary is `building_clock_animals_init/trigger/cancel/step`, plus
+`building_clock_animal_jump_offset` for deterministic semantic displacement
+from the actor's real route contact point during a leap.
+`step` is owned by the existing fixed-quantum simulation loop, not a separate
+wall-clock task. Trigger returns false while active or when no eligible worker
+can drop cheese. Viewer `--scenario animals` provides a quiet immediate test;
+`--cat-mouse` combines it with other scenarios, and `C` explicitly restarts it.
+There is no automatic continuous test loop in ordinary play.
+
+The two actors and story occupy 384 bytes on the measured host ABI; the
+simulation context grows by 400 bytes including its independent PRNG and
+alignment. The snapshot grows by 384 bytes. Each 148-byte actor caches at most
+`MAX_NAV_NODES - 1` one-byte edge IDs;
+the existing route finder provides bounded temporary query workspace. No
+per-animal copy of the world or reservation table is maintained.
+
+This feature remains a checkpoint: root `0x4d8181ffe8648a59` fails the animal
+clearance test at 31400 ms when a mouse lands at a ladder junction before the
+cat has cleared. Keep the assertion enabled. A coherent safe-landing rule is
+needed before claiming complete avoidance; see the visual report for details.
 
 The headless worker layer implements patrol, inspect, clear-debris,
 temporary-access installation, section transport, placement, and

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "building_clock_animals.h"
 #include "building_clock_geometry.h"
 #include "building_clock_upkeep.h"
 
@@ -194,6 +195,7 @@ building_clock_simulation_status_t building_clock_simulation_init(building_clock
     building_clock_navigation_runtime_init(&simulation->navigation);
     building_clock_random_init(&simulation->worker_random, world->replay.worker_behavior_seed);
     building_clock_random_init(&simulation->transition_random, world->replay.construction_scheduling_seed);
+    building_clock_animals_init(simulation, world);
     simulation->pacing = s_default_transition_pacing;
     simulation->state.worker_count = worker_count;
     simulation->crew_limit = worker_count >= 6U ? BUILDING_CLOCK_MAX_WORKERS : worker_count;
@@ -4266,6 +4268,7 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
         advance_cranes(simulation, world, quantum_ms);
         update_optional_rope_tenders(simulation, world);
         update_platform_passing(simulation, world);
+        building_clock_animals_step(simulation, world, quantum_ms);
         update_peak_active_workers(simulation);
         remaining_ms -= quantum_ms;
     }

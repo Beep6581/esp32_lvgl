@@ -147,6 +147,7 @@ add_executable(
     ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -167,6 +168,7 @@ add_executable(
     ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -188,6 +190,7 @@ add_executable(
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_scene.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -207,6 +210,7 @@ add_executable(building_clock_site_tests
     ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -221,6 +225,7 @@ add_executable(building_clock_upkeep_tests
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_scene.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -234,6 +239,7 @@ add_executable(building_clock_crane_tests
     ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -247,6 +253,7 @@ add_executable(building_clock_throughput_tests
     ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -260,6 +267,7 @@ add_executable(building_clock_bottleneck_trace
     ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
+    "../building_clock_animals.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -268,6 +276,21 @@ target_compile_features(building_clock_bottleneck_trace PRIVATE c_std_11)
 target_compile_options(building_clock_bottleneck_trace PRIVATE -Wall -Wextra -Werror)
 add_test(NAME building_clock_bottleneck_single COMMAND building_clock_bottleneck_trace single)
 add_test(NAME building_clock_bottleneck_rollover COMMAND building_clock_bottleneck_trace rollover)
+
+add_executable(building_clock_animals_tests
+    "test_building_clock_animals.c"
+    ${BUILDING_CLOCK_WORLD_SELECTION_SOURCES}
+    "../building_clock_geometry.c"
+    "../building_clock_runtime_navigation.c"
+    "../building_clock_scene.c"
+    "../building_clock_animals.c"
+    "../building_clock_simulation.c"
+    "../building_clock_upkeep.c"
+)
+target_include_directories(building_clock_animals_tests PRIVATE "../include")
+target_compile_features(building_clock_animals_tests PRIVATE c_std_11)
+target_compile_options(building_clock_animals_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME building_clock_animals_tests COMMAND building_clock_animals_tests 32)
 
 add_executable(building_clock_collapse_benchmark EXCLUDE_FROM_ALL
     "benchmark_building_clock_collapse.c"

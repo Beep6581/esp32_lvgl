@@ -15,7 +15,10 @@ extern "C" {
 #define BUILDING_CLOCK_SIMULATION_QUANTUM_MS 50U
 #define BUILDING_CLOCK_CART_TRANSFER_MS 900U
 #define BUILDING_CLOCK_WALK_MS_PER_UNIT 12U
-#define BUILDING_CLOCK_BOTTLE_RELEASE_MS 2150U
+#define BUILDING_CLOCK_BOTTLE_THROW_START_MS 1650U
+#define BUILDING_CLOCK_BOTTLE_WINDUP_MS 75U
+#define BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS 50U
+#define BUILDING_CLOCK_BOTTLE_RELEASE_MS (BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS + BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS)
 
 typedef struct {
     uint32_t preparation_ms;
@@ -110,12 +113,14 @@ typedef struct {
     building_clock_navigation_runtime_t navigation;
     building_clock_random_t worker_random;
     building_clock_random_t transition_random;
+    building_clock_random_t animal_random;
     building_clock_transition_pacing_t pacing;
     building_clock_simulation_metrics_t metrics;
     /* Runtime admission ceiling. Set to initial worker_count for fixed-crew tests. */
     uint8_t crew_limit;
     /* A/B switch: prevents new crane dispatch; in-flight work still finishes. */
     bool crane_enabled;
+    bool animals_enabled; /* Automatic starts only; never changes worker resources. */
     uint64_t next_crew_entry_ms;
     uint64_t next_recovery_dispatch_ms;
 } building_clock_simulation_t;

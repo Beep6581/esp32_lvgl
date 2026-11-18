@@ -42,7 +42,7 @@ Permanent girders are horizontal; vertical access is shown as yellow ladders.
 The generator/fallback are version 6, so older seeds have different layouts.
 
 The default scenario is `14:37 -> 14:38`. Command-line scenarios are `stable`,
-`single`, `rollover`, `midnight`, and `continuous` (`unfinished` is an alias). The last scenario advances
+`single`, `rollover`, `midnight`, `animals`, and `continuous` (`unfinished` is an alias). The last scenario advances
 the target every 60 simulated seconds even while construction is incomplete.
 Use `--help` or `-h` for all options and interactive controls. Mode `4` selects
 continuous time interactively; `M` advances the target minute immediately.
@@ -78,6 +78,7 @@ Controls:
 - `3`: `23:59 -> 00:00`
 - `4`: repeated minutes starting at `14:37 -> 14:38`
 - `M`: advance the target minute immediately, without resetting the scene
+- `C`: cancel/restart the incidental cat-and-mouse story (requires a free-handed worker)
 - `V`: navigation graph and reservations
 - `I`: navigation node IDs
 - `L`: semantic depot, staging, and debris locations
@@ -91,6 +92,149 @@ Controls:
 The viewer supplies only deterministic time and clock transitions.
 Movement, routing, upkeep, reservations, hazards, and collapse all
 come from the shared Building Clock component.
+
+## Cat and mouse
+
+Normal play starts an incidental story approximately every 9-11 simulated
+minutes. A free-handed worker drops cheese, a mouse explores, a cat investigates
+and chases it, then eating the cheese causes a flashing growth spurt. The bigger
+mouse chases the startled cat off a real outer platform, and follows it out.
+Minute changes do not interrupt this story. Neither animal claims worker
+reservations, material, jobs or equipment.
+
+Start the complete deterministic story immediately:
+
+```sh
+build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario animals
+```
+
+This starts with stable `14:37`. Add `--cat-mouse` to another scenario to see
+the story during construction, for example `--scenario continuous --cat-mouse`.
+`R` resets the same world and repeats the forced story. `C` explicitly restarts
+it when a free worker can drop cheese. `--no-animals` disables automatic starts
+for comparisons; it cannot be combined with a command-line forced story.
+
+Export a complete native-resolution animation:
+
+```sh
+mkdir -p build/cat_mouse/example
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario animals \
+    --sequence build/cat_mouse/example --frame-ms 100
+ffmpeg -framerate 10 -i build/cat_mouse/example/%06d.png \
+    -c:v libx264 -crf 16 -pix_fmt yuv420p build/cat_mouse/example.mp4
+```
+
+An `animals` sequence defaults to a 240-second upper bound and stops when both
+animals have exited; other sequences still honor their requested duration.
+`--animal-check` renders an entire story, prints timestamped phase/position
+transitions and checks eating, transformation, routing and both exits.
+The dedicated visual CTest always exercises the complete story.
+
+Review the current cat poses at their native size in both directions:
+
+```sh
+mkdir -p build/cat_mouse/cat_poses
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_animal_render_tests \
+    --cat-review build/cat_mouse/cat_poses
+```
+
+This exports 16 diagnostic PNG frames, not runtime sprite assets. The cat is
+still drawn in C; its appearance adds no persistent simulation state.
+
+Compare face alternatives without running the simulation:
+
+```sh
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_animal_render_tests \
+    --cat-faces build/cat_mouse/cat_face_choices.png
+```
+
+The contact sheet uses the actual cat drawing function: original face plus
+three alternatives, six poses, native size and exact 4x enlargement. It does
+not select a new face for the game. Its PNG destination directory must exist.
+The game now uses the selected C4-D face. `--cat-eyes FILE.png` previews four
+larger-eye/ear alternatives of C. `--cat-c4 FILE.png` previews four further
+eye studies retaining C4's ears. Previewing does not select an alternative.
+`--mouse-sheet FILE.png` exports the current mouse in nine poses, both sizes
+and both directions, with native-size and exact 4x views. No simulation runs
+or mouse design changes are needed to produce this sheet.
+
+Animated contact sheets use the selected cat and current mouse, not the old
+face alternatives. Export 48 pose frames at 50 ms intervals, then encode:
+
+```sh
+mkdir -p build/cat_mouse/pose_frames
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_animal_render_tests \
+    --animal-sheets build/cat_mouse/pose_frames
+ffmpeg -y -framerate 20 -i build/cat_mouse/pose_frames/cat_%02d.png \
+    -vf 'split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none' \
+    -loop 0 build/cat_mouse/cat_animated_contact_sheet.gif
+ffmpeg -y -framerate 20 -i build/cat_mouse/pose_frames/mouse_%02d.png \
+    -vf 'split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none' \
+    -loop 0 build/cat_mouse/mouse_animated_contact_sheet.gif
+```
+
+These are read-only pose/timer fixtures, not complete simulated journeys.
+The intermediate PNG directory is disposable after the GIFs are encoded.
+`--mouse-whiskers DIR` exports the same 48-frame format for four synchronized
+mouse columns: current single whisker, two total, three total, and four short
+muted whiskers. Encode `DIR/mouse_%02d.png` with the mouse GIF command above.
+This preview does not change the in-game mouse.
+`--mouse-six-whiskers DIR` keeps the original reference in column A and gives
+columns B-D the same larger pink nose and three whiskers per side, colored
+cream, silver and muted lavender respectively. Encoding is the same as above.
+`--mouse-short-whiskers DIR` instead keeps the original nose and previews a
+shorter single whisker in those three colors, with the same reference column.
+`--mouse-lavender DIR` compares the unchanged reference against its original
+whisker length recolored lavender; the nose and all geometry are unchanged.
+The in-game mouse now uses this original-length lavender whisker.
+`--mouse-designs DIR` exports six animated columns: the current lavender
+reference plus five new designs at the same bounded size. These experimental
+pixel maps live only in the host art test; no new design is selected in-game.
+
+Builder alternatives use the current action animation with different head,
+hat, silhouette and clothing designs; column A remains the game worker:
+
+```sh
+mkdir -p build/cat_mouse/builder_frames
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_break_animation_tests \
+    --builder-designs build/cat_mouse/builder_frames
+ffmpeg -y -framerate 20 -i build/cat_mouse/builder_frames/builder_%02d.png \
+    -vf 'split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none' \
+    -loop 0 build/cat_mouse/builder_designs.gif
+```
+
+This exports 80 read-only pose frames at 50 ms intervals. The drinking row
+loops the sip, keeping discarded bottles from flying into adjacent columns.
+The game mixes the original hard-hat design (A) on even worker IDs with the
+flat-cap design (D) on odd IDs. Appearance stays fixed across jobs and replay,
+with no new simulation state. The flat cap also has its own drinking tilt.
+Other columns remain previews. Intermediate PNGs are disposable.
+
+Semantic replay/geometry/isolation tests and optional host CPU measurements:
+
+```sh
+cmake -S components/building_clock/test -B build/building_clock_tests
+cmake --build build/building_clock_tests --target building_clock_animals_tests
+build/building_clock_tests/building_clock_animals_tests 32
+build/building_clock_tests/building_clock_animals_tests --benchmark
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_animal_render_tests --benchmark
+```
+
+Known checkpoint failure: the 32-root animal test currently aborts on its
+seventeenth root, `0x4d8181ffe8648a59`, at 31400 ms, due to overlapping animals
+at a ladder landing. The first sixteen roots pass; later roots are untested
+after that abort. An eight-root run passes but is only limited coverage.
+The assertion is intentionally retained. To inspect the failing world:
+
+```sh
+build/building_clock_viewer/building_clock_viewer \
+    --seed 0x4d8181ffe8648a59 --scenario animals
+```
+
+Current full-suite status is 16/17 core tests and 10/10 viewer tests passing.
+See the visual/status report for the intended clean continuation point.
 
 Trace quiet activity without PNG compression/display (CSV every 250 ms):
 
@@ -152,7 +296,7 @@ The geometry benchmark samples all numeral/section fixtures, including partial
 construction; the draw benchmark saturates falling/pile capacities on an SDL
 software canvas. They do not save PNGs or time file compression. The default
 10,000 geometry rounds / 5,000 draw frames can be overridden by one argument.
-See `docs/building_clock_throughput.md` for measured limits and remaining issues.
+See `docs/building_clock_visual_overhaul.md` for measured limits and known issues.
 
 ## Motion review and character checks
 
@@ -219,8 +363,8 @@ These write worker samples, section changes and job changes to three CSV files
 per prefix plus a site/cargo CSV, and print milestone/wait summaries to stdout. A final optional root
 seed overrides `0x6a09e667f3bcc909`. Diagnostics verify byte-identical replay
 against an unsampled control. See
-[the current throughput report](../../../docs/building_clock_throughput.md)
-for timing definitions, diagnostic limits and remaining bottlenecks.
+[the current visual/status report](../../../docs/building_clock_visual_overhaul.md)
+for measurement caveats, diagnostic limits and remaining bottlenecks.
 
 `building_clock_site_tests` checks whole-sequence sack accounting, loaded
 trolley deliveries, separate work spots, cancellation and safe recovery-worker

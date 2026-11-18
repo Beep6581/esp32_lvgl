@@ -18,6 +18,7 @@ add_executable(
     "${BUILDING_CLOCK_DIR}/building_clock_random.c"
     "${BUILDING_CLOCK_DIR}/building_clock_runtime_navigation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_scene.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_animals.c"
     "${BUILDING_CLOCK_DIR}/building_clock_simulation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_upkeep.c"
     "${BUILDING_CLOCK_DIR}/building_clock_validation.c"
@@ -42,6 +43,8 @@ add_test(NAME building_clock_invalid_scenario COMMAND building_clock_viewer --sc
 set_tests_properties(building_clock_invalid_scenario PROPERTIES WILL_FAIL TRUE)
 add_test(NAME building_clock_character_animation COMMAND building_clock_viewer --animation-check)
 set_tests_properties(building_clock_character_animation PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+add_test(NAME building_clock_animal_story COMMAND building_clock_viewer --animal-check)
+set_tests_properties(building_clock_animal_story PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 # Diagnostic draw-only benchmark; normal viewer builds do not need this target.
 add_executable(building_clock_render_benchmark EXCLUDE_FROM_ALL
@@ -65,6 +68,22 @@ target_compile_options(building_clock_break_animation_tests PRIVATE -Wall -Wextr
 target_link_libraries(building_clock_break_animation_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
 add_test(NAME building_clock_break_animation COMMAND building_clock_break_animation_tests)
 set_tests_properties(building_clock_break_animation PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+
+add_executable(building_clock_animal_render_tests "test_building_clock_animals_render.c" ${VIEWER_SOURCES})
+target_include_directories(building_clock_animal_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_compile_features(building_clock_animal_render_tests PRIVATE c_std_11)
+target_compile_options(building_clock_animal_render_tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(building_clock_animal_render_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
+add_test(NAME building_clock_animal_render COMMAND building_clock_animal_render_tests)
+set_tests_properties(building_clock_animal_render PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+add_test(NAME building_clock_cat_contact_sheet COMMAND building_clock_animal_render_tests --cat-faces "${CMAKE_CURRENT_BINARY_DIR}/cat_face_choices.png")
+set_tests_properties(building_clock_cat_contact_sheet PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+add_test(NAME building_clock_cat_eye_sheet COMMAND building_clock_animal_render_tests --cat-eyes "${CMAKE_CURRENT_BINARY_DIR}/cat_C_eye_choices.png")
+set_tests_properties(building_clock_cat_eye_sheet PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+add_test(NAME building_clock_cat_c4_sheet COMMAND building_clock_animal_render_tests --cat-c4 "${CMAKE_CURRENT_BINARY_DIR}/cat_C4_eye_choices.png")
+set_tests_properties(building_clock_cat_c4_sheet PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+add_test(NAME building_clock_mouse_contact_sheet COMMAND building_clock_animal_render_tests --mouse-sheet "${CMAKE_CURRENT_BINARY_DIR}/mouse_contact_sheet.png")
+set_tests_properties(building_clock_mouse_contact_sheet PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(building_clock_living_trace EXCLUDE_FROM_ALL "trace_building_clock_living.c" ${VIEWER_SOURCES})
 target_include_directories(building_clock_living_trace PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")

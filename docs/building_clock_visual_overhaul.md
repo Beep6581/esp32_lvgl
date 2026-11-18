@@ -1,15 +1,138 @@
 # Clock - Builders visual/gameplay status
 
-Current baseline: living-site and reusable-crane implementation committed in
-`4465587` on `buildclock`. The uncommitted smoking/drinking refinement below was
-reviewed 2026-11-17.
+Checkpoint reviewed 2026-11-18 on `buildclock`, following smoking/drinking
+baseline `5599495`. This handoff includes the animal story, selected character
+artwork, mixed crew and faster bottle throws. It is not a fully passing animal
+release: the ladder-junction overlap described below remains unresolved.
+Living-site and reusable-crane behavior remains unchanged.
 The character/site overhaul was committed in `4ccb755`; independent ropes,
 logistics and crane/date color corrections followed in `035220d`. This file
 describes the current viewer, not the superseded mandatory-tender model.
-See [the specification](building_clock_simulation.md) for architecture/design
-and [throughput](building_clock_throughput.md) for measurements and diagnostics.
+See [the specification](building_clock_simulation.md) for architecture and
+design. The prior throughput document has been removed
+in the current worktree; its historical measurements are not regenerated here.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
+
+## Selected crew appearance
+
+The viewer mixes the original hard-hat worker on even stable worker IDs with
+the red flat-cap worker on odd IDs. Six initial workers therefore have three
+of each; relief workers follow the same rule. Clothes, face and cap stay with
+the worker through job changes, rope work, evacuation and replay. The flat cap
+has a separate tilted drinking pose rather than turning into a hard hat.
+Both share the existing action animations; no simulation fields or persistent
+RAM are added. All ten viewer CTests pass, including mixed-design checks in
+both directions, across jobs and during drinking. The other four builder
+studies remain diagnostic previews, not additional in-game worker types.
+
+## Cat and mouse: current checkpoint and ChatGPT report
+
+The headless simulation stages an independent incidental story: cheese drop,
+mouse exploration, cat search, pursuit, immediate eating, flashing growth,
+startled reversal, mouse pursuit and both animals leaving the screen. Ordinary
+starts vary between 9 and 11 simulated minutes apart. A busy site can postpone
+the drop without preempting useful work. Minute changes do not cancel the story.
+
+The cheese is dropped 22 design units from a worker where the real platform
+permits, with an opposite-side/clamped fallback. It stays there until eaten.
+The mouse starts eating upon arrival; the meal lasts 1200 ms, not until the cat
+arrives. A separate cosmetic-derived PCG32 stream and cached permanent
+walk/climb routes keep the animals independent of construction. They never own
+jobs, materials, equipment or worker navigation reservations. No heap objects,
+per-particle state, world copies or general collision system are introduced.
+
+The fleeing animal can leap over its pursuer using bounded integer parabolic
+offsets from its actual route. Pairwise clearance checks also pause/backstep
+the pursuer at takeoff/landing. These are animal-only rules, not worker
+collisions. The current landing rules are still imperfect; see the failing
+regression below. Both animals use real outer platform endpoints before their
+final gravity-driven off-screen leaps.
+
+Selected artwork is the lean grey/purple adult cat with green eyes and C4-D
+face (no cream muzzle), and the original mouse with lavender whiskers. The
+cat has a curled tail, low hunting pose, alert/sitting ears and a wide-eyed,
+backward-looking frightened pose. The mouse retains its original body and
+whisker geometry; experimental redesigns are not used. Both climbing tails
+flip vertically when descending. All drawing remains small C pixel shapes,
+not runtime-loaded reference PNGs or independently simulated particles.
+The other face/mouse/builder designs remain host-only review options.
+
+### Known unfinished behavior: ladder-junction clearance
+
+The full core suite is **16/17 passing**, not green. The 32-root animal test
+aborts on its seventeenth root, `0x4d8181ffe8648a59`, at 31400 ms in cat pursuit:
+mouse route contact `(33,112)`, cat `(33,121)`, neither airborne. The mouse
+lands near a ladder entrance, then resumes descending before the cat has
+cleared its body. The assertion intentionally remains enabled. The first
+sixteen roots pass; roots after the failure were not evaluated, so this is
+not evidence of a 1-in-32 defect rate.
+
+Reproduce the test and inspect the specific world:
+
+```sh
+build/building_clock_tests/building_clock_animals_tests 32
+build/building_clock_viewer/building_clock_viewer \
+    --seed 0x4d8181ffe8648a59 --scenario animals
+```
+
+Next work should simplify this into a coherent safe-landing/shared-ladder
+clearance rule, rather than accumulating more junction exceptions. If avoiding
+every rare overlap requires disproportionate complexity, ask the user whether
+a bounded exception is acceptable. Do not suppress the regression or describe
+the current story as completely finished.
+
+### Fresh verification and resource measurements
+
+On 2026-11-18, all ten viewer CTests passed; core CTests passed 16/17, with
+only the explicit animal-clearance assertion failing. A separate eight-root
+animal run passed replay, geometry, builder-isolation, cancellation, frequency
+and synthetic overtaking checks. It covered four topology families: stories
+72.45-97.00 s, mean 81.743 s, at most 20 route queries, at least 22 ladder-edge
+traversals. The closest cat during any tested meal remained 32 design units
+away. Three complete stories occurred in the 35-minute frequency fixture.
+These limited passing results do not override the larger-batch failure.
+
+Current measured host ABI sizes:
+
+| Record | Before animals | Current | Added |
+| --- | ---: | ---: | ---: |
+| Mutable state | 10160 B | 10544 B | 384 B |
+| Simulation context | 11056 B | 11456 B | 400 B |
+| Scene snapshot | 10952 B | 11336 B | 384 B |
+
+Each animal actor is 148 B; story state is 384 B; workers remain 308 B.
+The simulation increment includes the private PRNG/alignment. Mixed crew
+appearance adds no simulation RAM. These are host ABI figures, not a new
+ESP32 stack/CPU profile. Earlier pre-evasion measurements (~0.6 us dormant,
+~1.2 us active updates and 5-10 us extra drawing per host frame) are historical,
+not measurements of this final checkpoint's avoidance logic.
+
+The last full 32-root construction benchmark remains 87/96 single-digit cases
+stable within 60 s (90.6%) with six plus relief; fixed nine achieved 92/96.
+It was not rerun after the latest bottle/art refinements. Fresh throughput
+CTest smoke coverage passes. No worker speeds, construction action durations,
+display settings or construction scheduling policies changed in this checkpoint.
+
+`idf.py build` was attempted again, but configuration stopped before compilation
+because the component manager tried to fetch into its read-only external Git
+cache. No cache, installed dependency or external configuration was modified.
+Strict host and Xtensa core syntax compilation pass, as do clang-format,
+ASCII source and diff checks. Extra-strict conversion checks of the entire
+viewer still encounter pre-existing load-drawing warnings; its normal warning-
+as-error build passes. Full firmware linking and hardware performance for this
+checkpoint remain unverified. Sanitizers were not rerun for this checkpoint.
+
+### Visual evidence and reproduction
+
+Ignored `build/cat_mouse/` contains selected-art review GIFs, a mixed-crew PNG,
+initial whole-story MP4s and phase/clearance traces. The whole-story movies
+precede the latest selected faces and evasive landing refinements; the earlier
+cat/mouse contact sheets also precede the descending-tail correction. Do not
+treat them as final-current visual proof. Intermediate PNG sequence folders
+were removed during the requested build cleanup; the host README documents
+how to regenerate current sheets and entire sequences from the same code.
+Fresh build/test output is saved as `handoff_*` logs in that directory.
 
 ## Smoking and bottle breaks
 
@@ -21,6 +144,10 @@ background. Drinking raises a dark-green bottle with a matching green tip and
 blue label, bends the elbow, tips the
 head/hard hat backward and draws a short intermittent liquid stream. A windup
 and over-the-shoulder release lead into a tumbling gravity arc and impact.
+Lowering stays at 250 ms; the full throw now takes 125 ms (75 ms windup,
+50 ms release swing), half the lowering duration. The recorded release stays
+in sync with the hand/bottle, while flight, impact and fragment timing remain
+unchanged.
 Normal-size arms gesture independently of the nearby bottle, rather
 than stretching to reach its pouring/throwing position. Eight rotation masks
 retain a chunky bottle body (20-23 visible pixels in every orientation). Four
@@ -44,9 +171,11 @@ pose. No scheduling, traversal, construction or break durations changed.
 Interruptions immediately discard held break-only props. A released bottle now
 finishes independently: previously root `6a09e667f3bcc909` worker 5 started useful
 work at 3.0 seconds, hiding its shatter after only one frame. A last-release
-record retains the real origin, facing and elapsed timestamp (2613 ms in that
-case), without simulating a bottle or its fragments. The real-world regression
-now observes 15 rolling-fragment frames after work resumes. Such releases do not
+record retains the real origin, facing and elapsed timestamp (now 2332 ms in
+that first compressed ambient slot, previously 2613 ms), without simulating a
+bottle or its fragments. The regression checks the remaining rolling-fragment
+frames after work resumes, and a separate fixture checks the full smash.
+Such releases do not
 own jobs, consume material inventory or obstruct evacuation; reset clears them.
 
 Visual review used consecutive 50 ms, native-size frames in two generated
@@ -80,7 +209,8 @@ PRNG consumption or particle/physics updates were added. The simulation writes
 one release record when the existing drinking gesture crosses its release time;
 it makes no scheduling, speed or construction changes.
 
-All 16 simulation tests and four viewer tests pass. Focused checks cover both
+At the earlier bottle-only checkpoint, all 16 simulation tests and four viewer
+tests passed. Focused checks cover both
 facing directions, gesture phases, gravity/landing, deterministic frame hashes,
 read-only drawing, bounded arm reach, bottle thickness through eight rotations,
 travelling drops, visible shattering, cycle repetition, tea distinction and real useful-job
@@ -89,7 +219,17 @@ Firmware build in the first pass was attempted but stopped
 before compilation when the component manager tried to write its read-only
 cache outside the repository. Hardware/display configuration is unchanged.
 
-## Functional crane: current visual review
+The lower-platform bottle impact is implemented and covered by an explicit
+edge fixture. Normal break scheduling does not deliberately choose an edge or
+outward throw direction, so this is incidental rather than a guaranteed or
+frequency-measured gameplay moment.
+
+The remaining sections record earlier milestones. Their benchmark numbers,
+memory sizes and artifact paths are historical, not current verification;
+some generated artifacts have since been cleaned up. The checkpoint results
+above take precedence.
+
+## Functional crane: earlier visual review
 
 The crane is now cyan-blue (47,148,211) with dark blue shadows, distinct from
 terracotta masonry and periwinkle platforms. Its cable is always ladder-yellow,
@@ -430,12 +570,13 @@ and richer equipment interactions remain future work.
 
 ## Historical throughput and resources
 
-The latest comparison is 89/96 (92.7%) single-digit transitions stable within
+An earlier comparison was 89/96 (92.7%) single-digit transitions stable within
 60 s, versus 93/96 (96.9%). Visible handling adds some time; worker speeds
 were not increased. Mean single-digit times are 52.33/52.54/50.09 s, with
 rollover/midnight 99.38/145.18 s. Context grows by 64 bytes to 10,408, state
 by 48 to 9,536, workers by four bytes to 304. Entity limits are unchanged.
-See the throughput report for the full current table and recovery accounting.
+The old standalone throughput report has been removed; current measured
+limits are summarized in the checkpoint section above.
 
 Previous independent-rope baseline (historical):
 
@@ -447,7 +588,7 @@ achieves the same rate. The original character pass briefly regressed this
 metric to 81.3%; it is a historical comparison, not the current result.
 No worker/action speed was increased. Optional tending is excluded from useful
 contributor counts; old mandatory-tender-inclusive counts are not equivalent.
-Use the throughput report for distributions, definitions and remaining stalls.
+These figures predate the current checkpoint's benchmark summary above.
 
 Host ABI sizes remain worker 300, mutable state 9,488, context 10,344 bytes;
 jobs are 64 and loads 32 bytes. The initial visual pass added 336 context bytes
