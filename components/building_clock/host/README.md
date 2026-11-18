@@ -222,19 +222,18 @@ build/building_clock_tests/building_clock_animals_tests --benchmark
 SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_animal_render_tests --benchmark
 ```
 
-Known checkpoint failure: the 32-root animal test currently aborts on its
-seventeenth root, `0x4d8181ffe8648a59`, at 31400 ms, due to overlapping animals
-at a ladder landing. The first sixteen roots pass; later roots are untested
-after that abort. An eight-root run passes but is only limited coverage.
-The assertion is intentionally retained. To inspect the failing world:
+The 32-root animal test now passes, including the former 31400-ms ladder-entry
+overlap on root `0x4d8181ffe8648a59`. Overlap/crossing assertions remain enabled.
+Focused tests also cover both chase directions at the entrance. To inspect
+the original regression world:
 
 ```sh
 build/building_clock_viewer/building_clock_viewer \
     --seed 0x4d8181ffe8648a59 --scenario animals
 ```
 
-Current full-suite status is 16/17 core tests and 10/10 viewer tests passing.
-See the visual/status report for the intended clean continuation point.
+Core tests pass 17/17 and viewer tests pass 10/10. See the visual/status report
+for verification results and limits; no general collision system was added.
 
 Trace quiet activity without PNG compression/display (CSV every 250 ms):
 

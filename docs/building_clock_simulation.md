@@ -2,8 +2,8 @@
 
 Status: approved design direction plus current implementation notes.
 Reviewed on `buildclock`, 2026-11-18, including the animal-story/character
-checkpoint following `5599495`. The animal ladder-junction regression remains
-unresolved; this document does not imply a completely passing release.
+checkpoint `44629bb` and its ladder-clearance correction. The previously failing
+32-root animal batch now passes.
 
 ## Current implementation and ChatGPT handoff
 
@@ -35,8 +35,8 @@ Requirements expressed as future goals are not claims of implemented behavior.
   hoist and loading estimates. No receiving builder is required to land real kits
   on roof receiving trestles; manual transport remains the default/fallback.
   Lifts, structural-kit cart delivery and worker rides remain deferred.
-- Earlier firmware compilation was verified, but the current checkpoint's
-  build stopped before compilation at the read-only external dependency cache.
+- The current `idf.py build` succeeds after the user refreshed the dependency
+  cache and reconfigured outside the sandbox. Nothing was flashed.
   Building Clock application-mode wiring,
   the ESP32 renderer, live calendar updates and a minute-ahead scheduler remain
   deferred. The viewer supplies explicit HH:MM targets and a fixed demo date.
@@ -48,8 +48,8 @@ Requirements expressed as future goals are not claims of implemented behavior.
   own task; do not treat older diagnostic recommendations as an active request.
 - The independent cat-and-mouse story, selected C4-D grey/purple cat, original
   lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
-  Ten viewer tests pass; core tests pass 16/17, with a known animal overlap at
-  a ladder junction. See the visual report for the seed and continuation point.
+  All 17 core tests, ten viewer tests and the 32-root animal regression pass. See the
+  visual report for the ladder-clearance correction and verification limits.
   Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
   actual release timing follows the shared animation constants.
 
@@ -758,7 +758,11 @@ only each current edge-ID sequence is cached. Routes are queried at bounded
 waypoint/avoidance changes, not searched continuously for every animation frame.
 There are no worker reservations, runtime ladder additions or allocations.
 Two-animal clearance checks can trigger deterministic evasive jumps for the
-fleeing actor and pauses/backsteps for its pursuer. These do not affect workers.
+fleeing actor and pauses/backsteps for its pursuer. Ladder entry waits for a
+24-unit gap behind another animal climbing away. The sideways jump arc reaches
+40 units; a pursuer respects an opposing animal's final descent. These rules
+do not affect workers. Intermediate route waypoints can be crossed while
+airborne; final arrival still waits for landing.
 Local sniff/eating stances stay on their real platform and physically walk
 back to graph anchors before further travel. The cat enters away from the
 cheese and flees away from the enlarged mouse. Both leave through an existing
@@ -787,10 +791,10 @@ alignment. The snapshot grows by 384 bytes. Each 148-byte actor caches at most
 the existing route finder provides bounded temporary query workspace. No
 per-animal copy of the world or reservation table is maintained.
 
-This feature remains a checkpoint: root `0x4d8181ffe8648a59` fails the animal
-clearance test at 31400 ms when a mouse lands at a ladder junction before the
-cat has cleared. Keep the assertion enabled. A coherent safe-landing rule is
-needed before claiming complete avoidance; see the visual report for details.
+The original clearance regression, root `0x4d8181ffe8648a59`, now completes
+without the 31400-ms ladder-entry overlap. Focused tests cover both fleeing
+animals; all 32 batch roots pass the unchanged overlap/crossing assertions and
+builder-isolation checks. See the visual report for observations and limits.
 
 The headless worker layer implements patrol, inspect, clear-debris,
 temporary-access installation, section transport, placement, and

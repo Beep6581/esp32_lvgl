@@ -14,7 +14,8 @@ building_clock_point_t building_clock_animal_jump_offset(const building_clock_an
     const int t = animal->jump_elapsed_ms;
     const int duration = animal->jump_duration_ms == 0U ? s_jump_ms : animal->jump_duration_ms;
     const int height = 4 * 36 * t * (duration - t) / (duration * duration);
-    return animal->jump_side == 0 ? (building_clock_point_t){0, (int16_t)-height} : (building_clock_point_t){(int16_t)(animal->jump_side * height * 32 / 36), 0};
+    /* Sideways passes need clearance for both bodies, not just the rails. */
+    return animal->jump_side == 0 ? (building_clock_point_t){0, (int16_t)-height} : (building_clock_point_t){(int16_t)(animal->jump_side * height * 40 / 36), 0};
 }
 
 static uint8_t platform_at(const building_clock_world_t* world, building_clock_point_t point) {
@@ -219,7 +220,8 @@ static void evade_pursuer(building_clock_animal_story_t* s, const building_clock
     const bool running = s->phase == BUILDING_CLOCK_ANIMALS_CHASE_MOUSE || s->phase >= BUILDING_CLOCK_ANIMALS_CHASE_CAT;
     const bool landing_soon = fleeing->jump_elapsed_ms == 0U || (fleeing->jump_elapsed_ms > fleeing->jump_duration_ms / 2U && building_clock_animal_jump_offset(fleeing).y > -20);
     if (running && landing_soon &&
-        ((p.x != 0 && dx * p.x > 0 && abs(dx) < 32 && abs(dy) < 24 && (f.x == p.x || f.x == 0)) || (p.y != 0 && dy * p.y > 0 && abs(dy) < 32 && abs(dx) < 18 && (f.y == p.y || f.y == 0)))) {
+        ((p.x != 0 && dx * p.x > 0 && abs(dx) < 32 && abs(dy) < 24 && (f.x == p.x || f.x == 0)) ||
+         (p.y != 0 && dy * p.y > 0 && abs(dy) < 32 && abs(dx) < 18 && (f.y == p.y || f.y == 0 || fleeing->jump_elapsed_ms != 0U)))) {
         /* Do not run into a back that has paused at a junction. A turn toward
          * the pursuer is different: that is the escapee's cue to leap. */
         pose(pursuing, platform_at(world, pursuing->position) != BUILDING_CLOCK_INVALID_ID ? BUILDING_CLOCK_ANIMAL_ALERT : BUILDING_CLOCK_ANIMAL_CLIMB);
@@ -318,6 +320,10 @@ static void advance_animal(building_clock_animal_story_t* story, const building_
             const bool climb = edge->kind == BUILDING_CLOCK_NAV_EDGE_CLIMB;
             if (climb && to.y > from.y && a->jump_elapsed_ms != 0U && a->jump_side == 0)
                 break; /* Land before going down; jumping onto an upward ladder is fine. */
+            const building_clock_animal_t* other = cat ? &story->mouse : &story->cat;
+            if (climb && a->edge_duration_ms == 0U && other->visible && other->jump_elapsed_ms == 0U && other->position.x == from.x && (other->position.y - from.y) * (to.y - from.y) > 0 &&
+                heading(world, other).y * (to.y - from.y) > 0 && abs(other->position.y - from.y) < 24)
+                break; /* Let the previous climber clear the ladder entrance. */
             if (a->edge_duration_ms == 0U) {
                 unsigned duration = (unsigned)(abs(to.x - from.x) + abs(to.y - from.y)) * unit_ms(story, cat, climb);
                 /* Semantic nodes a pixel apart must not each impose a whole
@@ -489,10 +495,12 @@ void building_clock_animals_cancel(building_clock_simulation_t* simulation) {
 }
 
 static bool journey(building_clock_animal_story_t* s, const building_clock_world_t* world, building_clock_animal_t* a, bool reverse) {
-    if (!idle(a))
+    /* Keep following real routes during a leap; stopping at a short ladder's
+     * waypoint can otherwise leave the landing directly on the pursuer. */
+    if (a->route_index != a->route_edge_count || a->local_walk || a->pause_ms != 0U)
         return false;
     if (a->waypoint >= 4U)
-        return true;
+        return a->jump_elapsed_ms == 0U;
     static const uint8_t backwards[4] = {4, 5, 0, 0};
     const uint8_t destination = reverse ? a->waypoint == 3U ? s->exit_node_id : s->waypoints[backwards[a->waypoint]] : s->waypoints[a->waypoint];
     if (!route_to(s, world, a, destination))

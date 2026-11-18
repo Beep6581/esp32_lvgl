@@ -1,9 +1,9 @@
 # Clock - Builders visual/gameplay status
 
-Checkpoint reviewed 2026-11-18 on `buildclock`, following smoking/drinking
-baseline `5599495`. This handoff includes the animal story, selected character
-artwork, mixed crew and faster bottle throws. It is not a fully passing animal
-release: the ladder-junction overlap described below remains unresolved.
+Reviewed 2026-11-18 on `buildclock`, following checkpoint `44629bb` and
+smoking/drinking baseline `5599495`. This handoff includes the animal story,
+selected character artwork, mixed crew and faster bottle throws. The previously
+failing ladder-junction regression now passes the full 32-root animal batch.
 Living-site and reusable-crane behavior remains unchanged.
 The character/site overhaul was committed in `4ccb755`; independent ropes,
 logistics and crane/date color corrections followed in `035220d`. This file
@@ -45,8 +45,8 @@ per-particle state, world copies or general collision system are introduced.
 The fleeing animal can leap over its pursuer using bounded integer parabolic
 offsets from its actual route. Pairwise clearance checks also pause/backstep
 the pursuer at takeoff/landing. These are animal-only rules, not worker
-collisions. The current landing rules are still imperfect; see the failing
-regression below. Both animals use real outer platform endpoints before their
+collisions. See the ladder correction below for the tested clearance rules.
+Both animals use real outer platform endpoints before their
 final gravity-driven off-screen leaps.
 
 Selected artwork is the lean grey/purple adult cat with green eyes and C4-D
@@ -58,15 +58,22 @@ flip vertically when descending. All drawing remains small C pixel shapes,
 not runtime-loaded reference PNGs or independently simulated particles.
 The other face/mouse/builder designs remain host-only review options.
 
-### Known unfinished behavior: ladder-junction clearance
+### Ladder-junction clearance correction
 
-The full core suite is **16/17 passing**, not green. The 32-root animal test
-aborts on its seventeenth root, `0x4d8181ffe8648a59`, at 31400 ms in cat pursuit:
-mouse route contact `(33,112)`, cat `(33,121)`, neither airborne. The mouse
-lands near a ladder entrance, then resumes descending before the cat has
-cleared its body. The assertion intentionally remains enabled. The first
-sixteen roots pass; roots after the failure were not evaluated, so this is
-not evidence of a 1-in-32 defect rate.
+Checkpoint `44629bb` failed on root `0x4d8181ffe8648a59` at 31400 ms in cat
+pursuit: mouse route contact `(33,112)`, cat `(33,121)`, neither airborne.
+The mouse resumed descending immediately after landing, before the cat had
+cleared the entrance. The fix checks for an animal already climbing away on
+that same ladder and waits for a 24-unit entrance gap. It does not reserve the
+whole ladder or add collision physics.
+
+Continuing the formerly aborted batch exposed two related clearance defects.
+Sideways jumps now reach 40 rather than 32 units, giving the existing arc body
+clearance; pursuers also respect the final descent of an opposing jump. An
+animal may continue onto its next real route while airborne instead of stopping
+at a short ladder's waypoint and landing on its pursuer. Final story arrival
+still waits for landing. No new persistent state, allocations or special-case
+seeds were added. Existing crossing/overlap assertions remain unchanged.
 
 Reproduce the test and inspect the specific world:
 
@@ -76,22 +83,22 @@ build/building_clock_viewer/building_clock_viewer \
     --seed 0x4d8181ffe8648a59 --scenario animals
 ```
 
-Next work should simplify this into a coherent safe-landing/shared-ladder
-clearance rule, rather than accumulating more junction exceptions. If avoiding
-every rare overlap requires disproportionate complexity, ask the user whether
-a bounded exception is acceptable. Do not suppress the regression or describe
-the current story as completely finished.
+Focused landing tests exercise both chase directions and byte-identical replay.
+The original world completes in 81.8 seconds; the SDL story test and ordered
+native-size junction captures show a clear sideways pass around the climber.
+This is evidence for the tested batch, not a proof for every possible seed.
 
 ### Fresh verification and resource measurements
 
-On 2026-11-18, all ten viewer CTests passed; core CTests passed 16/17, with
-only the explicit animal-clearance assertion failing. A separate eight-root
-animal run passed replay, geometry, builder-isolation, cancellation, frequency
-and synthetic overtaking checks. It covered four topology families: stories
-72.45-97.00 s, mean 81.743 s, at most 20 route queries, at least 22 ladder-edge
-traversals. The closest cat during any tested meal remained 32 design units
-away. Three complete stories occurred in the 35-minute frequency fixture.
-These limited passing results do not override the larger-batch failure.
+On 2026-11-18, the complete 32-root animal batch passed replay, geometry,
+builder-isolation, cancellation, frequency and synthetic overtaking checks.
+It covered all five topology families: stories 64.8-123.0 s, mean 80.759 s,
+at most 20 route queries, at least 19 ladder-edge traversals. The closest cat
+during any tested meal remained 32 design units away. Three complete stories
+occurred in the 35-minute frequency fixture. Viewer CTests pass 10/10.
+The complete core suite also passes 17/17, including the throughput smoke test.
+The clearance correction adds zero persistent bytes and leaves builder state
+byte-identical to animals-disabled controls across the animal batch.
 
 Current measured host ABI sizes:
 
@@ -114,14 +121,16 @@ It was not rerun after the latest bottle/art refinements. Fresh throughput
 CTest smoke coverage passes. No worker speeds, construction action durations,
 display settings or construction scheduling policies changed in this checkpoint.
 
-`idf.py build` was attempted again, but configuration stopped before compilation
+`idf.py build` now succeeds. The initial attempt stopped before compilation
 because the component manager tried to fetch into its read-only external Git
-cache. No cache, installed dependency or external configuration was modified.
+cache. The user refreshed that cache and reconfigured from a normal terminal;
+the subsequent sandbox build completed successfully. No dependency versions or
+display configuration were changed, and nothing was flashed.
 Strict host and Xtensa core syntax compilation pass, as do clang-format,
 ASCII source and diff checks. Extra-strict conversion checks of the entire
 viewer still encounter pre-existing load-drawing warnings; its normal warning-
-as-error build passes. Full firmware linking and hardware performance for this
-checkpoint remain unverified. Sanitizers were not rerun for this checkpoint.
+as-error build passes. Hardware performance for this checkpoint remains
+unverified. Sanitizers were not rerun for this checkpoint.
 
 ### Visual evidence and reproduction
 
@@ -133,6 +142,9 @@ treat them as final-current visual proof. Intermediate PNG sequence folders
 were removed during the requested build cleanup; the host README documents
 how to regenerate current sheets and entire sequences from the same code.
 Fresh build/test output is saved as `handoff_*` logs in that directory.
+The clearance-fix verification uses `junction_*` logs. Current original-seed
+SDL phase/jump output and six ordered junction captures are in
+`build/cat_mouse/junction_review/`; `junction.png` is the cropped contact sheet.
 
 ## Smoking and bottle breaks
 

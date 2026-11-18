@@ -267,6 +267,38 @@ static void test_eating_does_not_wait_for_cat(void) {
     assert(s->phase == BUILDING_CLOCK_ANIMALS_TRANSFORM && !s->cheese_present && s->cat.pause_ms > 28000U);
 }
 
+static void test_ladder_landing(bool cat_flees) {
+    memset(&world, 0, sizeof(world));
+    memset(&simulation, 0, sizeof(simulation));
+    world.platform_count = 1U;
+    world.platforms[0] = (building_clock_platform_t){.x_start = 10, .x_end = 100, .surface_y = 108};
+    world.navigation.node_count = 2U;
+    world.navigation.nodes[0].position = (building_clock_point_t){33, 108};
+    world.navigation.nodes[1].position = (building_clock_point_t){33, 320};
+    world.navigation.edge_count = 1U;
+    world.navigation.edges[0] = (building_clock_nav_edge_t){.from_node_id = 0U, .to_node_id = 1U, .kind = BUILDING_CLOCK_NAV_EDGE_CLIMB};
+    building_clock_animal_story_t* s = &simulation.state.animals;
+    s->phase = cat_flees ? BUILDING_CLOCK_ANIMALS_CHASE_CAT : BUILDING_CLOCK_ANIMALS_CHASE_MOUSE;
+    s->mouse_enlarged = cat_flees;
+    building_clock_animal_t* fleeing = cat_flees ? &s->cat : &s->mouse;
+    building_clock_animal_t* pursuing = cat_flees ? &s->mouse : &s->cat;
+    *fleeing = (building_clock_animal_t){.position = {33, 108}, .node_id = 0U, .route_edge_count = 1U, .jump_elapsed_ms = 751U, .jump_duration_ms = 800U, .visible = true};
+    const uint16_t unit = cat_flees ? 10U : 14U;
+    *pursuing = (building_clock_animal_t){.position = {33, 121}, .route_edge_count = 1U, .edge_duration_ms = (uint16_t)(212U * unit), .edge_elapsed_ms = (uint16_t)(13U * unit), .visible = true};
+    replay = simulation;
+    for (unsigned step = 0U; step < 12U; step++) {
+        const building_clock_animal_t previous[2] = {s->mouse, s->cat};
+        building_clock_animals_step(&simulation, &world, 50U);
+        building_clock_animals_step(&replay, &world, 50U);
+        assert(memcmp(&simulation, &replay, sizeof(simulation)) == 0);
+        check_chase_clearance(s);
+        check_crossing(previous, s);
+        if (step == 0U)
+            assert(fleeing->position.y == 108 && fleeing->jump_elapsed_ms == 0U);
+    }
+    assert(fleeing->position.y > 108);
+}
+
 static void test_cancel_and_repeat(void) {
     for (unsigned target = BUILDING_CLOCK_ANIMALS_DROP; target <= BUILDING_CLOCK_ANIMALS_EXIT; target++) {
         setup(UINT64_C(0x6a09e667f3bcc909));
@@ -340,6 +372,8 @@ int main(int argc, char** argv) {
             for (unsigned overtaking = 0U; overtaking < 2U; overtaking++)
                 test_passing_jump(cat != 0U, ladder != 0U, overtaking != 0U);
     test_eating_does_not_wait_for_cat();
+    test_ladder_landing(false);
+    test_ladder_landing(true);
     test_batch(roots);
     test_cancel_and_repeat();
     test_frequency();
