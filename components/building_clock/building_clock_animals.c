@@ -388,8 +388,8 @@ bool building_clock_animals_trigger(building_clock_simulation_t* simulation, con
     for (uint8_t offset = 0U; offset < simulation->state.worker_count; offset++) {
         const uint8_t id = (uint8_t)((first + offset) % simulation->state.worker_count);
         const building_clock_worker_t* w = &simulation->state.workers[id];
-        if (w->current_job_id != BUILDING_CLOCK_INVALID_ID || w->site_activity != BUILDING_CLOCK_UPKEEP_NONE || w->rope.phase != BUILDING_CLOCK_ROPE_NONE ||
-            w->carried_load_id != BUILDING_CLOCK_INVALID_ID || w->carried_debris_id != BUILDING_CLOCK_INVALID_ID)
+        if (w->presence != BUILDING_CLOCK_WORKER_PRESENT || w->current_job_id != BUILDING_CLOCK_INVALID_ID || w->site_activity != BUILDING_CLOCK_UPKEEP_NONE ||
+            w->rope.phase != BUILDING_CLOCK_ROPE_NONE || w->carried_load_id != BUILDING_CLOCK_INVALID_ID || w->carried_debris_id != BUILDING_CLOCK_INVALID_ID)
             continue;
         const uint8_t p = platform_at(world, w->position);
         if (p == BUILDING_CLOCK_INVALID_ID || world->platforms[p].x_end - world->platforms[p].x_start < 64)

@@ -24,14 +24,14 @@ static bool clear_ladders(const building_clock_world_t* world, building_clock_po
 }
 
 static bool available(const building_clock_worker_t* worker) {
-    return worker->current_job_id == BUILDING_CLOCK_INVALID_ID && worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_NONE && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE &&
-           worker->carried_load_id == BUILDING_CLOCK_INVALID_ID && worker->carried_debris_id == BUILDING_CLOCK_INVALID_ID && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE &&
-           (worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_REST);
+    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->current_job_id == BUILDING_CLOCK_INVALID_ID && worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_NONE &&
+           worker->rope.phase == BUILDING_CLOCK_ROPE_NONE && worker->carried_load_id == BUILDING_CLOCK_INVALID_ID && worker->carried_debris_id == BUILDING_CLOCK_INVALID_ID &&
+           worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE && (worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_REST);
 }
 
 static bool clear_position(const building_clock_simulation_t* simulation, building_clock_point_t point, uint8_t self, uint8_t partner) {
     for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
-        if (id == self || id == partner) {
+        if (id == self || id == partner || simulation->state.workers[id].presence != BUILDING_CLOCK_WORKER_PRESENT) {
             continue;
         }
         const building_clock_worker_t* other = &simulation->state.workers[id];

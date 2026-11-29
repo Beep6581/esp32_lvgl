@@ -42,7 +42,7 @@ Permanent girders are horizontal; vertical access is shown as yellow ladders.
 The generator/fallback are version 6, so older seeds have different layouts.
 
 The default scenario is `14:37 -> 14:38`. Command-line scenarios are `stable`,
-`single`, `rollover`, `midnight`, `animals`, and `continuous` (`unfinished` is an alias). The last scenario advances
+`single`, `rollover`, `midnight`, `animals`, `accident`, and `continuous` (`unfinished` is an alias). Continuous mode advances
 the target every 60 simulated seconds even while construction is incomplete.
 Use `--help` or `-h` for all options and interactive controls. Mode `4` selects
 continuous time interactively; `M` advances the target minute immediately.
@@ -79,6 +79,7 @@ Controls:
 - `4`: repeated minutes starting at `14:37 -> 14:38`
 - `M`: advance the target minute immediately, without resetting the scene
 - `C`: cancel/restart the incidental cat-and-mouse story (requires a free-handed worker)
+- `A`: request a safe off-duty worker accident (refused during construction)
 - `V`: navigation graph and reservations
 - `I`: navigation node IDs
 - `L`: semantic depot, staging, and debris locations
@@ -92,6 +93,90 @@ Controls:
 The viewer supplies only deterministic time and clock transitions.
 Movement, routing, upkeep, reservations, hazards, and collapse all
 come from the shared Building Clock component.
+
+## Worker accidents and afterlife
+
+Normal play occasionally lets a free-handed worker slip from a real platform.
+Incidents are scheduled about every 12-18 simulated minutes after the previous
+one finishes; active construction, hazards, equipment ownership or the absence
+of a safe fall postpone them. `A` requests one when safe. `--no-accidents`
+disables automatic starts without disabling explicit tests.
+
+Run a complete deterministic accident, with a real elevated-node initial
+fixture and either supernatural departure:
+
+```sh
+build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario accident --afterlife heaven
+build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario accident --afterlife hell
+```
+
+`--afterlife auto` is the default. The dedicated scenario logs phase changes,
+impact and replacement arrival. Some generated worlds have no safe fall column;
+the fixture then reports this instead of inventing geometry. Ordinary play
+simply postpones. `R` replays the same world, incident and fate.
+
+The falling worker disappears at impact, a bounded ballistic red splash rises
+and settles, and an opaque angel/devil departs. A replacement visibly enters
+from outside the screen, hops onto a real boundary platform endpoint, and
+follows actual navigation back to a generated station. A new minute can recall
+the newcomer to useful work. Before the fall, construction cancels the stumble;
+after the fall starts, the departure continues independently of rollover.
+
+Export a full native-resolution sequence (default accident duration 22 seconds):
+
+```sh
+mkdir -p build/accidents/example
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario accident --afterlife heaven \
+    --sequence build/accidents/example --frame-ms 50
+ffmpeg -framerate 20 -i build/accidents/example/%06d.png \
+    -c:v libx264 -crf 16 -pix_fmt yuv420p build/accidents/example.mp4
+```
+
+The shared simulation's `building_clock_accidents_set_interval()` is the
+frequency boundary; no menu/NVS or firmware application wiring is added.
+
+Animated angel studies show current game artwork in column A and earlier
+proposals in B-D. All angels now use one hard-hat silhouette, shown at native
+size and exact 4x nearest-neighbor scale:
+
+```sh
+mkdir -p build/accidents/angel_contact_frames
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_accident_render_tests \
+    --angel-sheets build/accidents/angel_contact_frames
+ffmpeg -y -framerate 20 -i build/accidents/angel_contact_frames/angel_%02d.png \
+    -vf 'split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none' \
+    -loop 0 build/accidents/angel_animated_contact_sheet.gif
+```
+
+Use `--angel-b-sheets DIR` instead for feather-fan B as the left reference,
+followed by broad-wing, long-feather and bell-robe studies. These are also
+preview-only and use the same frame naming and GIF encoding command.
+
+`--angel-full-wing-sheets DIR` exports eight columns: the current angel and
+seven wing-only alternatives with solid, connected silhouettes. The selected
+in-game design is C (dove wings), with one hard hat; the living crew's mixed
+caps are unchanged. Feather detail stays on the outline or uses pale shading,
+not black holes. These use the same `angel_%02d.png` GIF encoding workflow.
+
+`--demon-sheets DIR` exports the current in-game demon plus three unused studies
+at native size and 4x, as `demon_00.png` through `demon_71.png`. Use the same
+20 fps GIF command with `demon_%02d.png` as input. These previews do not alter
+the in-game demon, accident scheduling or simulation.
+
+`--demon-b-sheets DIR` exports eight columns: little-imp B as reference,
+an all-red version, five wing studies and a larger-horn study. Frame names
+and GIF encoding are the same as for `--demon-sheets`; all remain preview-only.
+
+`--demon-tail-sheets DIR` holds winged B2 constant in all eight columns and
+compares its original tail against seven tail-only studies. Six rotate fixed
+local shapes; the seventh bends fixed-length links. Only the reference keeps
+the old stretching motion. This also uses `demon_%02d.png` at 20 fps.
+
+The in-game demon now uses winged B2 with the selected T1 gentle hooked tail.
+Its silhouette rotates without stretching; the other tail studies remain unused.
 
 ## Cat and mouse
 

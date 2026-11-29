@@ -449,10 +449,18 @@ typedef enum {
 } building_clock_facing_t;
 
 typedef enum {
+    BUILDING_CLOCK_WORKER_PRESENT = 0,
+    BUILDING_CLOCK_WORKER_ACCIDENT,
+    BUILDING_CLOCK_WORKER_ABSENT,
+    BUILDING_CLOCK_WORKER_ENTERING,
+} building_clock_worker_presence_t;
+
+typedef enum {
     BUILDING_CLOCK_WORKER_ROUTE_NONE = 0,
     BUILDING_CLOCK_WORKER_ROUTE_JOB,
     BUILDING_CLOCK_WORKER_ROUTE_IDLE_EGRESS,
     BUILDING_CLOCK_WORKER_ROUTE_EVACUATION,
+    BUILDING_CLOCK_WORKER_ROUTE_SITE_ENTRY,
 } building_clock_worker_route_purpose_t;
 
 typedef enum {
@@ -569,6 +577,8 @@ typedef struct {
     uint8_t site_station_id;
     uint8_t site_partner_id;
     uint16_t site_elapsed_ms;
+    uint8_t presence;    /* building_clock_worker_presence_t; unavailable slots keep their IDs. */
+    uint8_t incarnation; /* Replacement appearance, not a new reservation owner. */
 } building_clock_worker_t;
 
 typedef enum {
@@ -967,6 +977,43 @@ typedef struct {
     building_clock_animal_t cat;
 } building_clock_animal_story_t;
 
+typedef enum {
+    BUILDING_CLOCK_ACCIDENT_IDLE = 0,
+    BUILDING_CLOCK_ACCIDENT_APPROACH,
+    BUILDING_CLOCK_ACCIDENT_STUMBLE,
+    BUILDING_CLOCK_ACCIDENT_FALL,
+    BUILDING_CLOCK_ACCIDENT_AFTERMATH,
+} building_clock_accident_phase_t;
+
+/* One bounded incident. Splash particles and departures are sampled from this
+ * record, not independently simulated entities. Entry uses a real graph node. */
+typedef struct {
+    uint64_t next_start_ms;
+    uint32_t elapsed_ms;
+    uint32_t approach_ms;
+    uint32_t fall_ms;
+    uint32_t impact_ms;
+    uint32_t seed;
+    uint32_t started;
+    uint32_t deaths;
+    uint32_t replacements;
+    uint32_t aborted;
+    building_clock_point_t start;
+    building_clock_point_t ledge;
+    building_clock_point_t impact;
+    building_clock_point_t entry;
+    int16_t impact_left;
+    int16_t impact_right;
+    uint32_t entry_elapsed_ms;
+    uint8_t phase; /* building_clock_accident_phase_t */
+    uint8_t worker_id;
+    uint8_t entry_node_id;
+    uint8_t appearance;
+    int8_t direction;
+    bool heaven;
+    bool replacement_joined;
+} building_clock_accident_t;
+
 /* Mutable runtime state. It owns no generated-world geometry. */
 typedef struct {
     uint64_t elapsed_ms;
@@ -981,11 +1028,13 @@ typedef struct {
     uint8_t next_site_event;
     building_clock_site_event_t recent_site_events[BUILDING_CLOCK_RECENT_SITE_EVENTS];
 
-    /* Workers form a fixed dense roster; their array indices are stable IDs. */
+    /* Stable roster slots, including temporarily absent workers. Presence
+     * determines the active workforce; slots are never compacted on death. */
     uint8_t worker_count;
     building_clock_worker_t workers[BUILDING_CLOCK_MAX_WORKERS];
     building_clock_bottle_throw_t bottle_throws[BUILDING_CLOCK_MAX_WORKERS];
     building_clock_animal_story_t animals;
+    building_clock_accident_t accident;
     /* Slots mirror platform IDs; disabled slots do not own equipment. */
     building_clock_upkeep_station_t upkeep[BUILDING_CLOCK_MAX_PLATFORM_SPANS];
 

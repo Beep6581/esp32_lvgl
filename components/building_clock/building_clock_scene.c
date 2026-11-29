@@ -12,6 +12,12 @@ static bool world_counts_are_valid(const building_clock_world_t* world) {
 }
 
 static bool state_counts_are_valid(const building_clock_world_t* world, const building_clock_simulation_state_t* state) {
+    const building_clock_accident_t* accident = &state->accident;
+    if (accident->phase > BUILDING_CLOCK_ACCIDENT_AFTERMATH ||
+        (accident->phase != BUILDING_CLOCK_ACCIDENT_IDLE &&
+         (accident->worker_id >= state->worker_count || (accident->entry_node_id != BUILDING_CLOCK_INVALID_ID && accident->entry_node_id >= world->navigation.node_count))) ||
+        (accident->phase == BUILDING_CLOCK_ACCIDENT_AFTERMATH && accident->elapsed_ms < accident->impact_ms))
+        return false;
     if (state->next_site_event >= BUILDING_CLOCK_RECENT_SITE_EVENTS || state->worker_count > BUILDING_CLOCK_MAX_WORKERS || state->used_job_slot_count > BUILDING_CLOCK_MAX_JOBS ||
         state->used_temp_structure_slot_count > BUILDING_CLOCK_MAX_TEMP_STRUCTURES || state->used_load_slot_count > BUILDING_CLOCK_MAX_LOADS ||
         state->used_debris_slot_count > BUILDING_CLOCK_MAX_DEBRIS_PIECES || state->falling_section_count > BUILDING_CLOCK_MAX_FALLING_SECTIONS || state->cart_count > BUILDING_CLOCK_MAX_CARTS ||
@@ -25,6 +31,10 @@ static bool state_counts_are_valid(const building_clock_world_t* world, const bu
     }
     for (uint8_t worker = 0U; worker < state->worker_count; worker++) {
         const building_clock_worker_t* w = &state->workers[worker];
+        if (w->presence > BUILDING_CLOCK_WORKER_ENTERING ||
+            (w->presence != BUILDING_CLOCK_WORKER_PRESENT && (w->current_job_id != BUILDING_CLOCK_INVALID_ID || w->carried_load_id != BUILDING_CLOCK_INVALID_ID ||
+                                                              w->carried_debris_id != BUILDING_CLOCK_INVALID_ID || w->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID)))
+            return false;
         if (w->site_activity > BUILDING_CLOCK_UPKEEP_SURVEY ||
             (w->site_activity != BUILDING_CLOCK_UPKEEP_NONE && (w->site_station_id >= world->platform_count || w->site_phase > BUILDING_CLOCK_UPKEEP_PUT_DOWN ||
                                                                 (w->site_partner_id != BUILDING_CLOCK_INVALID_ID && w->site_partner_id >= state->worker_count)))) {
@@ -43,7 +53,8 @@ static bool state_counts_are_valid(const building_clock_world_t* world, const bu
 }
 
 static bool worker_can_use_presentation_spacing(const building_clock_world_t* world, const building_clock_worker_t* worker) {
-    if (worker->state == BUILDING_CLOCK_WORKER_CLIMB || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE || worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_NONE) {
+    if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->state == BUILDING_CLOCK_WORKER_CLIMB || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE ||
+        worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_NONE) {
         return false;
     }
     if (worker->reserved_edge_id < world->navigation.edge_count) {

@@ -1,10 +1,10 @@
 # Clock - Builders visual/gameplay status
 
-Reviewed 2026-11-18 on `buildclock`, following checkpoint `44629bb` and
-smoking/drinking baseline `5599495`. This handoff includes the animal story,
-selected character artwork, mixed crew and faster bottle throws. The previously
-failing ladder-junction regression now passes the full 32-root animal batch.
-Living-site and reusable-crane behavior remains unchanged.
+Reviewed 2026-11-20 on `buildclock`, with uncommitted worker accidents and
+afterlife following checkpoint `2f4c8aa`. This handoff also retains the animal
+story, selected character artwork, mixed crew and faster bottle throws. The
+previously failing ladder-junction regression passes the full 32-root animal
+batch. Living-site and reusable-crane behavior remains unchanged.
 The character/site overhaul was committed in `4ccb755`; independent ropes,
 logistics and crane/date color corrections followed in `035220d`. This file
 describes the current viewer, not the superseded mandatory-tender model.
@@ -14,6 +14,126 @@ in the current worktree; its historical measurements are not regenerated here.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
 
+## Worker accidents and afterlife: current evaluation
+
+One off-duty, free-handed worker may lose their footing on an actual elevated
+platform. A 450 ms reaction precedes the accelerating fall. At the exact impact
+timestamp the normal worker disappears and sixteen red pixels erupt upward and
+outward. A white winged angel or red horned devil then leaves the screen. Both
+are opaque, with animated limbs/accessories; the angel retains a cap/face, and
+the devil carries a pitchfork and pointed tail. A physically separate replacement
+enters from off-screen, lands at a real safe platform endpoint, and navigates
+back to a generated station or accepts construction work when recalled.
+
+Angel artwork selected on 2026-11-29: C from the eight-column full-wing sheet,
+with solid dove-like wings, a short white robe and a raised halo. This replaces
+the earlier B feather-fan wings, whose gaps looked shredded. All angels now
+share the hard-hat silhouette, regardless of the departed worker's cap; living
+crew retain both designs. The actual drawing matches C pixel-for-pixel across
+all six wing frames and both source-worker appearances. Departure timing and
+simulation state are unchanged; all eleven viewer tests pass. Future angel
+contact sheets show only the hard-hat row at native size and 4x.
+
+Demon artwork selected on 2026-11-29: winged little-imp B2 with T1's gentle
+hooked tail. The fixed tail silhouette rotates at its base using integer angle
+tables instead of changing its segment lengths. Cream horns/pitchfork, yellow
+eyes and dark-red bat wings match the selected sheet. All twelve tail poses
+match the B2/T1 study pixel-for-pixel; all eleven viewer tests pass. No persistent
+state, accident timing or simulation behavior changed.
+
+The normal mean interval is 15 simulated minutes with +/-20% variation after
+the previous incident finishes. Busy sites and unsafe/no-fall layouts postpone
+starts. A private root-derived random stream isolates fate/timing from worker,
+construction and animal randomness. Useful work before the fall cancels the
+incident; an already falling worker and its replacement/departure continue
+safely through new minutes. No worker carrying cargo, on a rope, operating
+equipment or assigned active work can be selected.
+
+### Visual inspection
+
+Exported and inspected complete ordered SDL frame sequences at 480x480, with
+50 ms consecutive impact/flight frames for both fates and 100 ms sequences
+across all five topology families. The splash was initially too thin at native
+size; most pixels are now 2x2, with four finer pixels and a brief 7x2 impact
+accent. It reaches 36 world units above the surface for an 18-unit body, then
+returns under constant gravity. Spread stays on the real landing platform;
+pixels vanish shortly after landing, without secondary physics or stains.
+
+Representative seeds and observations:
+
+- `0x6a09e667f3bcc909` (loop): teeter at 800 ms, fall begins at 1250 ms,
+  impact at 1640 ms, replacement joined at 3650 ms. The 60-unit drop has eight
+  sampled falling frames. The angel finishes at 7600 ms; the devil at 16450 ms.
+- `0xa678d9daf251c133` (central route): a 265-unit fall takes 911 ms and shows
+  clear acceleration; the devil exits below the date band. Replacement enters
+  from the opposite boundary at 3700 ms, not from the impact point.
+- `0x44b05394719c3d48` (split/bridge): an upper-platform fall and long angel
+  departure remain legible against black space; replacement arrives at 4400 ms.
+- `0x811f470770313572` (two towers) and `0x2827ef2c6643fe98` (lower route):
+  different platform heights and entry sides produce distinct staging while
+  retaining the same compact effect.
+- Loop-world rollover at 1350 ms, after takeoff: the fall and departure continue
+  while `14:37 -> 14:38` rebuilds. The newcomer enters safely and joins work.
+
+Evaluation artifacts, intentionally untracked under `build/accidents/`:
+`heaven.gif`, `hell.gif`, `impact-sheet.png`, `angel-sheet.png`,
+`devil-sheet.png`, `worlds.png`, and the `heaven/`, `hell/`, `central/`,
+`bridge/`, `towers/`, `lower/` and `rollover/` PNG sequences. These were
+inspected as ordered frames/contact strips, not a real-device performance test.
+Use `--scenario accident --afterlife heaven|hell`, or `A` during quiet play;
+see the host README for complete commands.
+
+### Verification, performance and limitations
+
+The final core suite passes 18/18; SDL viewer checks pass 11/11. New tests cover
+ballistic apex/acceleration, exact impact, opacity/pixel visibility, real entry,
+resource refusal/cleanup, repeated replacement, pre-fall cancellation,
+rollover during falling and byte-identical simulation/snapshot replay. ASan and
+UBSan pass the accident tests (leak detection disabled). Strict portable-core C compilation,
+formatting, ASCII and diff checks pass. The ESP-IDF build succeeds using a
+repository-local component-manager cache; no dependency or display settings
+were changed, and nothing was flashed.
+
+The deterministic 32-root accident batch covers all five families: 20 complete
+deaths/departures/replacements, eleven safely cancelled pre-fall incidents,
+and one world with no safe opportunity (`0x02ce5c58e42372d7`). Maximum incident
+duration is 16.8 seconds. Three repeated automatic incidents produce three real
+replacements. In a forced midnight-during-fall test all digits become stable
+after 127.2 seconds with clean section/job references and a contributing
+replacement. This is a stress test, not normal scheduling during construction.
+
+The established 32-root construction benchmark was rerun: six plus relief
+retains 87/96 single-digit cases stable within 60 seconds (90.6%); fixed nine
+retains 92/96. Normal incidents begin no earlier than twelve simulated minutes
+and never begin during construction, so this checks unchanged scheduler behavior,
+not a claim that forcibly removing workers during every rebuild is free.
+
+Measured sizes agree on the host and the installed Xtensa compiler ABI:
+
+| Record | Committed baseline | With accidents | Added |
+| --- | ---: | ---: | ---: |
+| Worker | 308 B | 312 B | 4 B |
+| Incident record | 0 B | 80 B | 80 B |
+| Mutable state | 10544 B | 10664 B | 120 B |
+| Simulation context | 11456 B | 11592 B | 136 B |
+| Scene snapshot | 11336 B | 11456 B | 120 B |
+
+There is no persistent particle/ghost object state or heap allocation. Ordinary
+host measurements were approximately 0.14 us to sample all sixteen particles,
+0.003 us for a disabled incident update and 0.66 us per active 50 ms update
+(including rare entry route queries/reset copies). Actual SDL software drawing
+measured about 3.2 us for splash and 4.7 us for spirit per frame including
+present. These are host measurements, not ESP32 timing guarantees. Xtensa
+`-Og` reports 416 bytes for the replacement helper's own stack frame; nested
+existing route-finding storage is additional.
+
+Remaining limitations are deliberate: one incident at a time, no forced unsafe
+fall in layouts without a suitable real landing, no death during critical work,
+and a short boundary hop before ordinary on-site navigation. Supernatural
+figures can pass in front of structures; workers cannot. The ESP32 renderer
+and live-clock application wiring remain deferred. Hardware cost/appearance
+therefore still requires later target profiling and artistic acceptance.
+
 ## Selected crew appearance
 
 The viewer mixes the original hard-hat worker on even stable worker IDs with
@@ -21,8 +141,9 @@ the red flat-cap worker on odd IDs. Six initial workers therefore have three
 of each; relief workers follow the same rule. Clothes, face and cap stay with
 the worker through job changes, rope work, evacuation and replay. The flat cap
 has a separate tilted drinking pose rather than turning into a hard hat.
-Both share the existing action animations; no simulation fields or persistent
-RAM are added. All ten viewer CTests pass, including mixed-design checks in
+Both share the existing action animations; the original mixed-design change
+added no simulation RAM. Replacement incarnation now alternates the cap design.
+At that checkpoint ten viewer CTests passed, including mixed-design checks in
 both directions, across jobs and during drinking. The other four builder
 studies remain diagnostic previews, not additional in-game worker types.
 
@@ -100,7 +221,7 @@ The complete core suite also passes 17/17, including the throughput smoke test.
 The clearance correction adds zero persistent bytes and leaves builder state
 byte-identical to animals-disabled controls across the animal batch.
 
-Current measured host ABI sizes:
+Animal-checkpoint host ABI sizes, before worker accidents:
 
 | Record | Before animals | Current | Added |
 | --- | ---: | ---: | ---: |

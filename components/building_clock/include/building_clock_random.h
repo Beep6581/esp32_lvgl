@@ -12,6 +12,7 @@ typedef enum {
     BUILDING_CLOCK_RANDOM_CONSTRUCTION_SCHEDULING = 2,
     BUILDING_CLOCK_RANDOM_WORKER_BEHAVIOR = 3,
     BUILDING_CLOCK_RANDOM_COSMETIC = 4,
+    BUILDING_CLOCK_RANDOM_ACCIDENTS = 5,
 } building_clock_random_stream_id_t;
 
 /* PCG32 state. Call building_clock_random_init() before use. */

@@ -114,13 +114,15 @@ typedef struct {
     building_clock_random_t worker_random;
     building_clock_random_t transition_random;
     building_clock_random_t animal_random;
+    building_clock_random_t accident_random;
     building_clock_transition_pacing_t pacing;
     building_clock_simulation_metrics_t metrics;
     /* Runtime admission ceiling. Set to initial worker_count for fixed-crew tests. */
     uint8_t crew_limit;
     /* A/B switch: prevents new crane dispatch; in-flight work still finishes. */
     bool crane_enabled;
-    bool animals_enabled; /* Automatic starts only; never changes worker resources. */
+    bool animals_enabled;          /* Automatic starts only; never changes worker resources. */
+    uint32_t accident_interval_ms; /* Mean interval, +/-20%; zero disables automatic starts. */
     uint64_t next_crew_entry_ms;
     uint64_t next_recovery_dispatch_ms;
 } building_clock_simulation_t;

@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
+#include "building_clock_accidents.h"
 #include "building_clock_animals.h"
 #include "building_clock_generator.h"
 #include "building_clock_geometry.h"
@@ -30,6 +31,7 @@ typedef enum {
     SCENARIO_MIDNIGHT,
     SCENARIO_UNFINISHED,
     SCENARIO_ANIMALS,
+    SCENARIO_ACCIDENT,
     SCENARIO_COUNT,
 } viewer_scenario_t;
 
@@ -58,6 +60,8 @@ typedef struct {
     bool manual_crane;
     bool force_animals;
     bool no_animals;
+    bool no_accidents;
+    building_clock_afterlife_t afterlife;
     uint32_t interrupt_at_ms;
     bool interrupt_done;
     uint64_t next_job_refresh_ms;
@@ -1352,6 +1356,8 @@ static void draw_worker_design(SDL_Renderer* renderer, const building_clock_scen
     static const SDL_Color hats[5] = {{230, 186, 91, 255}, {225, 221, 200, 255}, {178, 91, 92, 255}, {121, 170, 175, 255}, {139, 171, 197, 255}};
     static const SDL_Color skins[5] = {{224, 167, 128, 255}, {224, 181, 146, 255}, {213, 153, 120, 255}, {220, 180, 153, 255}, {184, 128, 103, 255}};
     const building_clock_worker_t* worker = &scene->state.workers[worker_id];
+    if (worker->presence == BUILDING_CLOCK_WORKER_ABSENT)
+        return;
     const building_clock_job_t* job = worker->current_job_id < BUILDING_CLOCK_MAX_JOBS ? &scene->state.jobs[worker->current_job_id] : NULL;
     const unsigned frame = worker_frame(scene, worker, worker_id);
     const int x = scene->worker_presentation_positions[worker_id].x, y = scene->worker_presentation_positions[worker_id].y;
@@ -1378,6 +1384,21 @@ static void draw_worker_design(SDL_Renderer* renderer, const building_clock_scen
     const SDL_Color uniform = design == 0U ? uniforms[worker_id % 3U] : coats[design - 1U];
     const SDL_Color helmet = design == 0U ? worker_id == 0U ? COLOR_WORKER : COLOR_LADDER : hats[design - 1U];
     const SDL_Color skin = design == 0U ? COLOR_SKIN : skins[design - 1U];
+    if (worker->presence == BUILDING_CLOCK_WORKER_ACCIDENT && scene->state.accident.phase >= BUILDING_CLOCK_ACCIDENT_STUMBLE) {
+        const int flail = (int)(scene->state.accident.elapsed_ms / 100U % 3U) - 1;
+        const int lean = scene->state.accident.phase == BUILDING_CLOCK_ACCIDENT_STUMBLE ? direction * 2 : 0;
+        fill_rect(renderer, x - 2 + lean, y - 11, 5, 7, uniform);
+        fill_rect(renderer, x - 2 + lean * 2, y - 17, 5, 5, skin);
+        fill_rect(renderer, x - 3 + lean * 2, y - 19, 7, 2, helmet);
+        fill_rect(renderer, x - 4 + lean * 2, y - 17, 9, 1, helmet);
+        fill_rect(renderer, x + direction * 2 + lean * 2, y - 16, 1, 1, COLOR_BACKGROUND);
+        fill_rect(renderer, x + direction + lean * 2, y - 13, 2, 2, COLOR_BACKGROUND);
+        draw_limb(renderer, x - 2 + lean, y - 10, x - 6, y - 13 + flail * 2, skin);
+        draw_limb(renderer, x + 2 + lean, y - 10, x + 7, y - 13 - flail * 2, skin);
+        draw_limb(renderer, x - 1, y - 4, x - 3 - flail, y, COLOR_BOOTS);
+        draw_limb(renderer, x + 2, y - 4, x + 4 + flail, y - 1, COLOR_BOOTS);
+        return;
+    }
     const SDL_Color sleeve = design == 0U ? COLOR_WORKER : design == 1U ? (SDL_Color){171, 107, 100, 255} : design == 3U || design == 5U ? COLOR_LADDER : uniform;
     draw_rope_equipment(renderer, scene, worker_id);
     /* Hard hat, shaded face, nose and tiny moustache distinguish these workers
@@ -1674,7 +1695,7 @@ static void draw_worker_design(SDL_Renderer* renderer, const building_clock_scen
 static void draw_worker(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id) {
     /* Stable IDs keep each worker's appearance through job changes/replay.
      * Even IDs wear hard hats; odd IDs wear flat caps. No stored appearance. */
-    draw_worker_design(renderer, scene, worker_id, show_id, worker_id % 2U == 0U ? 0U : 3U);
+    draw_worker_design(renderer, scene, worker_id, show_id, (worker_id + scene->state.workers[worker_id].incarnation) % 2U == 0U ? 0U : 3U);
 }
 
 static void draw_navigation(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene, const viewer_overlays_t* overlays) {
@@ -1774,6 +1795,124 @@ static void draw_site_feedback(SDL_Renderer* renderer, const building_clock_scen
     }
 }
 
+static void draw_demon_tail(SDL_Renderer* renderer, uint32_t age, int x, int y, SDL_Color red) {
+    static const building_clock_point_t shape[5] = {{0, 0}, {-4, 1}, {-8, 0}, {-10, -3}, {-10, -5}};
+    static const int angle[12] = {0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1};
+    static const int cosine[4] = {256, 255, 252, 247}, sine[4] = {0, 22, 44, 66};
+    const int step = angle[(age / 60U + 1U) % 12U];
+    const int magnitude = abs(step);
+    const int c = cosine[magnitude], s = (step < 0 ? -1 : 1) * sine[magnitude];
+    building_clock_point_t points[5];
+    /* Rotate one fixed silhouette at the hip instead of stretching its joints. */
+    for (unsigned point = 0U; point < 5U; point++) {
+        const int px = shape[point].x * c - shape[point].y * s;
+        const int py = shape[point].x * s + shape[point].y * c;
+        points[point] = (building_clock_point_t){(int16_t)((px + (px < 0 ? -128 : 128)) / 256), (int16_t)((py + (py < 0 ? -128 : 128)) / 256)};
+    }
+    const int root_x = x - 3, root_y = y - 6;
+    for (unsigned point = 1U; point < 5U; point++)
+        draw_limb(renderer, root_x + points[point - 1U].x, root_y + points[point - 1U].y, root_x + points[point].x, root_y + points[point].y, red);
+    const building_clock_point_t tip = points[4], before = points[3];
+    const int dx = tip.x - before.x, dy = tip.y - before.y;
+    const int span = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+    if (span == 0)
+        return;
+    const int tip_x = root_x + tip.x + dx * 2 / span, tip_y = root_y + tip.y + dy * 2 / span;
+    const int side_x = -dy * 2 / span, side_y = dx * 2 / span;
+    draw_limb(renderer, tip_x, tip_y, root_x + tip.x + side_x, root_y + tip.y + side_y, red);
+    draw_limb(renderer, tip_x, tip_y, root_x + tip.x - side_x, root_y + tip.y - side_y, red);
+    draw_limb(renderer, root_x + tip.x + side_x, root_y + tip.y + side_y, root_x + tip.x - side_x, root_y + tip.y - side_y, red);
+}
+
+static void draw_demon(SDL_Renderer* renderer, uint32_t age, int x, int y) {
+    const SDL_Color red = {229, 36, 51, 255}, shade = {139, 29, 49, 255};
+    const SDL_Color horn = {244, 213, 157, 255}, eye = {248, 231, 111, 255};
+    static const int kick[6] = {-2, -1, 1, 2, 1, -1}, flap[6] = {-6, -3, 1, 4, 1, -3};
+    const unsigned frame = age / 120U % 6U;
+    const int swing = kick[frame], head = y - 15;
+    for (int side = -1; side <= 1; side += 2) {
+        for (int span = 3; span <= 14; span++) {
+            const int top = y - 11 + flap[frame] * span / 14 - span / 3;
+            const int depth = 6 - span * 3 / 14, notch = span % 4 == 0 ? 2 : 0;
+            fill_rect(renderer, x + side * span, top, 1, depth - notch, shade);
+            fill_rect(renderer, x + side * span, top, 1, 1, red);
+        }
+        draw_limb(renderer, x + side * 3, y - 9, x + side * 14, y - 15 + flap[frame], red);
+    }
+    draw_demon_tail(renderer, age, x, y, red);
+    const int fork_x = x + 10 + swing / 2;
+    draw_limb(renderer, fork_x, y - 2, fork_x, y - 24, horn);
+    draw_limb(renderer, fork_x - 3, y - 24, fork_x - 3, y - 20, horn);
+    draw_limb(renderer, fork_x + 3, y - 24, fork_x + 3, y - 20, horn);
+    draw_limb(renderer, fork_x - 3, y - 20, fork_x + 3, y - 20, horn);
+    fill_rect(renderer, x - 4, y - 10, 8, 6, red);
+    fill_rect(renderer, x - 3, head, 7, 6, red);
+    fill_rect(renderer, x - 4, head - 3, 2, 4, horn);
+    fill_rect(renderer, x + 3, head - 3, 2, 4, horn);
+    fill_rect(renderer, x - 3, head - 4, 1, 2, horn);
+    fill_rect(renderer, x + 2, head - 4, 1, 2, horn);
+    fill_rect(renderer, x - 2, head + 2, 2, 1, eye);
+    fill_rect(renderer, x + 2, head + 2, 2, 1, eye);
+    fill_rect(renderer, x, head + 4, 2, 1, COLOR_BACKGROUND);
+    draw_limb(renderer, x - 2, y - 10, x - 6, y - 8 + swing, red);
+    draw_limb(renderer, x + 3, y - 10, fork_x, y - 9 + swing / 2, red);
+    draw_limb(renderer, x - 1, y - 4, x - 3 - swing, y - 1, red);
+    draw_limb(renderer, x + 2, y - 4, x + 4 + swing, y - 2, red);
+    fill_rect(renderer, x - 4 - swing, y - 1, 3, 2, shade);
+    fill_rect(renderer, x + 3 + swing, y - 2, 3, 2, shade);
+}
+
+static void draw_accident(SDL_Renderer* renderer, const building_clock_scene_snapshot_t* scene) {
+    const building_clock_accident_t* a = &scene->state.accident;
+    if (a->phase != BUILDING_CLOCK_ACCIDENT_AFTERMATH)
+        return;
+    const uint32_t age = a->elapsed_ms - a->impact_ms;
+    const SDL_Color red = {229, 36, 51, 255};
+    for (unsigned id = 0U; id < BUILDING_CLOCK_ACCIDENT_PARTICLES; id++) {
+        building_clock_point_t p;
+        if (building_clock_accident_particle(a, id, age, &p)) {
+            const int size = id % 4U == 0U ? 1 : 2;
+            fill_rect(renderer, p.x, p.y - size, size, size, id % 3U == 0U ? (SDL_Color){255, 73, 63, 255} : red);
+        }
+    }
+    building_clock_point_t p;
+    if (age < 100U)
+        fill_rect(renderer, a->impact.x - 3, a->impact.y - 2, 7, 2, red);
+    if (!building_clock_accident_departure(a, age, &p))
+        return;
+    const int x = p.x, y = p.y;
+    if (!a->heaven) {
+        draw_demon(renderer, age, x, y);
+        return;
+    }
+    const unsigned frame = age / 120U % 6U;
+    const SDL_Color body = {255, 253, 240, 255};
+    static const int flap[6] = {-8, -4, 1, 5, 1, -4};
+    static const int8_t wing_top[14] = {0, -1, -2, -3, -4, -4, -4, -3, -3, -2, -2, -1, 0, 1};
+    static const int8_t wing_bottom[14] = {4, 5, 6, 6, 7, 7, 7, 7, 6, 6, 5, 4, 3, 2};
+    for (int side = -1; side <= 1; side += 2) {
+        for (int column = 0; column < 14; column++) {
+            const int shift = flap[frame] * (column + 1) / 14;
+            const int top = y - 11 + wing_top[column] + shift;
+            const int bottom = y - 11 + wing_bottom[column] + shift;
+            fill_rect(renderer, x + side * (column + 3), top, 1, bottom - top + 1, body);
+        }
+    }
+    fill_rect(renderer, x - 3, y - 24, 7, 1, COLOR_LADDER);
+    fill_rect(renderer, x - 4, y - 23, 1, 2, COLOR_LADDER);
+    fill_rect(renderer, x + 4, y - 23, 1, 2, COLOR_LADDER);
+    fill_rect(renderer, x - 2, y - 11, 5, 7, body);
+    fill_rect(renderer, x - 2, y - 17, 6, 5, body);
+    /* Angels share one hard-hat silhouette, regardless of the worker's cap. */
+    fill_rect(renderer, x - 3, y - 19, 7, 2, body);
+    fill_rect(renderer, x + 2, y - 16, 1, 1, COLOR_BACKGROUND);
+    fill_rect(renderer, x + 1, y - 13, 3, 1, COLOR_BACKGROUND);
+    draw_limb(renderer, x - 2, y - 10, x - 5, y - 6 - (int)frame % 3, body);
+    fill_rect(renderer, x - 3, y - 7, 7, 4, body);
+    fill_rect(renderer, x - 4, y - 3, 9, 2, body);
+    draw_limb(renderer, x + 2, y - 10, x + 6, y - 7 + (int)frame % 2, body);
+}
+
 static void render_scene(SDL_Renderer* renderer, viewer_t* viewer) {
     if (building_clock_scene_capture(&viewer->world, &viewer->simulation, &viewer->scene) != BUILDING_CLOCK_SCENE_OK) {
         return;
@@ -1800,6 +1939,7 @@ static void render_scene(SDL_Renderer* renderer, viewer_t* viewer) {
         }
     }
     draw_bottle_throws(renderer, &viewer->scene);
+    draw_accident(renderer, &viewer->scene);
     draw_animals(renderer, &viewer->scene);
     draw_date(renderer, &viewer->scene);
     if (viewer->overlays.status) {
@@ -1838,6 +1978,28 @@ static void scenario_times(viewer_scenario_t scenario, uint8_t* from_hour, uint8
     }
 }
 
+/* Dedicated accident fixtures start a free worker on a real elevated node.
+ * This is initial test setup, not runtime teleportation or a death shortcut. */
+static bool start_accident_fixture(viewer_t* viewer) {
+    building_clock_worker_t* w = &viewer->simulation.state.workers[0];
+    for (uint8_t node = 0U; node < viewer->world.navigation.node_count; node++) {
+        const building_clock_point_t point = viewer->world.navigation.nodes[node].position;
+        bool on_platform = false;
+        for (uint8_t platform = 0U; platform < viewer->world.platform_count; platform++) {
+            const building_clock_platform_t* p = &viewer->world.platforms[platform];
+            on_platform |= point.y == p->surface_y && point.x >= p->x_start && point.x <= p->x_end;
+        }
+        if (!on_platform)
+            continue;
+        building_clock_navigation_release_owner(&viewer->simulation.navigation, 0U);
+        w->position = viewer->world.navigation.nodes[node].position;
+        w->current_node_id = node;
+        if (building_clock_accidents_trigger(&viewer->simulation, &viewer->world, viewer->afterlife))
+            return true;
+    }
+    return false;
+}
+
 static bool reset_viewer(viewer_t* viewer, bool select_world) {
     if (select_world) {
         viewer->selection = building_clock_select_world(&viewer->world, viewer->root_seed, viewer->generator_version);
@@ -1851,6 +2013,8 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
     }
     viewer->simulation.crane_enabled = !viewer->manual_crane;
     viewer->simulation.animals_enabled = !viewer->no_animals;
+    if (viewer->no_accidents)
+        viewer->simulation.accident_interval_ms = 0U;
     viewer->interrupt_done = false;
     uint8_t from_hour;
     uint8_t from_minute;
@@ -1863,12 +2027,16 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
     viewer->simulation.state.date = (building_clock_date_t){.year = 1984U, .month = 10U, .day = 26U, .weekday = 5U};
     viewer->next_job_refresh_ms = viewer->scenario == SCENARIO_STABLE ? 5000U : 1000U;
     viewer->next_minute_ms = 60000U;
-    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS &&
+    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS && viewer->scenario != SCENARIO_ACCIDENT &&
         building_clock_simulation_set_time(&viewer->simulation, &viewer->world, to_hour, to_minute) != BUILDING_CLOCK_SIMULATION_OK) {
         return false;
     }
     if ((viewer->force_animals || viewer->scenario == SCENARIO_ANIMALS) && !building_clock_animals_trigger(&viewer->simulation, &viewer->world)) {
         fprintf(stderr, "Cannot start cat-and-mouse story in this world/state\n");
+        return false;
+    }
+    if (viewer->scenario == SCENARIO_ACCIDENT && !start_accident_fixture(viewer)) {
+        fprintf(stderr, "No safe accident fixture in this world\n");
         return false;
     }
     printf("World seed=%016" PRIx64 " version=%" PRIu32 " attempt=%u topology=%s nodes=%u edges=%u%s\n", viewer->world.replay.root_seed, viewer->world.replay.generator_version,
@@ -1884,7 +2052,15 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
         if (!viewer->interrupt_done && viewer->interrupt_at_ms > viewer->simulation.state.elapsed_ms && viewer->interrupt_at_ms - viewer->simulation.state.elapsed_ms < delta) {
             delta = (uint32_t)(viewer->interrupt_at_ms - viewer->simulation.state.elapsed_ms);
         }
+        const uint8_t accident_phase = viewer->simulation.state.accident.phase;
+        const uint32_t replacements = viewer->simulation.state.accident.replacements;
         const building_clock_simulation_step_result_t result = building_clock_simulation_step(&viewer->simulation, &viewer->world, delta);
+        if (viewer->scenario == SCENARIO_ACCIDENT && (accident_phase != viewer->simulation.state.accident.phase || replacements != viewer->simulation.state.accident.replacements)) {
+            const building_clock_accident_t* a = &viewer->simulation.state.accident;
+            printf("Accident: ms=%u phase=%u worker=%u at=%d,%d impact=%d,%d impact-ms=%u fall-ms=%u fate=%s replacements=%u\n", a->elapsed_ms, a->phase, a->worker_id,
+                   viewer->simulation.state.workers[a->worker_id].position.x, viewer->simulation.state.workers[a->worker_id].position.y, a->impact.x, a->impact.y, a->impact_ms, a->fall_ms,
+                   a->heaven ? "heaven" : "hell", a->replacements);
+        }
         if (result.processed_ms == 0U) {
             break;
         }
@@ -1973,6 +2149,7 @@ static void print_controls(void) {
     puts("          0 stable | 1 14:37->14:38 | 2 14:59->15:00 | 3 23:59->00:00");
     puts("          4 continuous: advance minute every 60 simulated seconds, even if unfinished | M next minute now");
     puts("          C restart cat-and-mouse story now (no worker resources reserved)");
+    puts("          A request a safe off-duty worker accident (refused during construction)");
     puts("          TAB status | V navigation | I node IDs | L locations | H hazards | W worker routes | D digit areas");
     puts("          S timestamped PNG screenshot | + / = / - speed (1x-8x) | ESC quit");
 }
@@ -1981,8 +2158,10 @@ static void print_help(const char* program) {
     printf("Usage: %s [options]\n", program);
     puts("  --help, -h                 Show options and interactive controls; exit");
     puts("  --seed N                   Fixed root seed (decimal or 0x hexadecimal)");
-    puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous, animals");
+    puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous, animals, accident");
     puts("                             unfinished is an alias for continuous (keyboard 4)");
+    puts("  --afterlife NAME           auto (default), heaven or hell for accident tests");
+    puts("  --no-accidents             Disable automatic accidents (test trigger still works)");
     puts("  --no-crane                 Disable new crane dispatch for manual-only comparison");
     puts("  --cat-mouse                Trigger one story immediately in any scenario/replay");
     puts("  --no-animals               Disable automatic incidental stories for comparisons");
@@ -1992,6 +2171,7 @@ static void print_help(const char* program) {
     puts("  --screenshot FILE           Save a headless capture; .png selects PNG, otherwise BMP");
     puts("  --sequence DIR              Save numbered PNG frames to an existing directory");
     puts("                             animals sequences default to a complete story (240 s cap)");
+    puts("                             accident sequences default to 22 simulated seconds");
     puts("  --frame-ms N                Sequence interval (default 100; positive multiple of 50)");
     puts("  --all-overlays              Start with all debug overlays enabled");
     puts("  --animation-check           Run character animation checks and exit");
@@ -2023,6 +2203,10 @@ static void handle_key(viewer_t* viewer, SDL_Surface* surface, SDL_Keycode key) 
         building_clock_animals_cancel(&viewer->simulation);
         if (!building_clock_animals_trigger(&viewer->simulation, &viewer->world))
             puts("Cat-and-mouse could not start: no free-handed worker on a suitable platform yet");
+        break;
+    case SDLK_a:
+        if (!building_clock_accidents_trigger(&viewer->simulation, &viewer->world, viewer->afterlife))
+            puts("No safe accident opportunity: worker busy, no clear fall, or story already active");
         break;
     case SDLK_n:
         viewer->root_seed += NEXT_SEED_DELTA;
@@ -2165,6 +2349,8 @@ static int run_diagnostics(uint32_t count) {
 }
 
 static viewer_scenario_t parse_scenario(const char* name) {
+    if (strcmp(name, "accident") == 0)
+        return SCENARIO_ACCIDENT;
     if (strcmp(name, "animals") == 0)
         return SCENARIO_ANIMALS;
     if (strcmp(name, "unfinished") == 0 || strcmp(name, "continuous") == 0) {
@@ -2326,6 +2512,18 @@ int main(int argc, char** argv) {
             viewer.force_animals = true;
         } else if (strcmp(argv[argument], "--no-animals") == 0) {
             viewer.no_animals = true;
+        } else if (strcmp(argv[argument], "--no-accidents") == 0) {
+            viewer.no_accidents = true;
+        } else if (strcmp(argv[argument], "--afterlife") == 0 && argument + 1 < argc) {
+            const char* name = argv[++argument];
+            if (strcmp(name, "heaven") == 0)
+                viewer.afterlife = BUILDING_CLOCK_AFTERLIFE_HEAVEN;
+            else if (strcmp(name, "hell") == 0)
+                viewer.afterlife = BUILDING_CLOCK_AFTERLIFE_HELL;
+            else if (strcmp(name, "auto") != 0) {
+                fprintf(stderr, "Unknown afterlife: %s\n", name);
+                return 2;
+            }
         } else if (strcmp(argv[argument], "--animal-check") == 0) {
             animal_check = true;
             viewer.scenario = SCENARIO_ANIMALS;
@@ -2367,6 +2565,8 @@ int main(int argc, char** argv) {
     }
     if (viewer.scenario == SCENARIO_ANIMALS && sequence_directory != NULL && duration_ms == 0U)
         duration_ms = 240000U;
+    if (viewer.scenario == SCENARIO_ACCIDENT && sequence_directory != NULL && duration_ms == 0U)
+        duration_ms = 22000U;
     if (!reset_viewer(&viewer, true)) {
         return 1;
     }

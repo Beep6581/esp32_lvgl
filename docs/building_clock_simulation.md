@@ -1,9 +1,8 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed on `buildclock`, 2026-11-18, including the animal-story/character
-checkpoint `44629bb` and its ladder-clearance correction. The previously failing
-32-root animal batch now passes.
+Reviewed on `buildclock`, 2026-11-20, with uncommitted worker accidents and
+afterlife following the animal-clearance checkpoint `2f4c8aa`.
 
 ## Current implementation and ChatGPT handoff
 
@@ -24,8 +23,9 @@ Requirements expressed as future goals are not claims of implemented behavior.
   yield to recovery, construction and hazards without teleporting workers/tools.
 - The last full 32-root single-digit benchmark achieved 87/96 (90.6%)
   fully stable within 60 seconds with six plus relief (fixed nine: 92/96).
-  It was not rerun after the latest bottle/art changes; the fresh throughput
-  smoke test passes. Earlier 89/96 and 93/96 figures are historical.
+  The 32-root benchmark was rerun with accidents implemented and retains those
+  results. Automatic accidents cannot begin during construction. Earlier 89/96
+  and 93/96 figures are historical.
   This is not a guarantee for arbitrary worlds or multi-digit changes.
 - Functional equipment: self-managed rope clamps/harnesses, optional idle
   winching, installed temporary access and worker-operated rubble trolleys.
@@ -35,8 +35,9 @@ Requirements expressed as future goals are not claims of implemented behavior.
   hoist and loading estimates. No receiving builder is required to land real kits
   on roof receiving trestles; manual transport remains the default/fallback.
   Lifts, structural-kit cart delivery and worker rides remain deferred.
-- The current `idf.py build` succeeds after the user refreshed the dependency
-  cache and reconfigured outside the sandbox. Nothing was flashed.
+- The current `idf.py build` succeeds with a repository-local component cache;
+  installed dependencies and hardware configuration were not changed. Nothing
+  was flashed.
   Building Clock application-mode wiring,
   the ESP32 renderer, live calendar updates and a minute-ahead scheduler remain
   deferred. The viewer supplies explicit HH:MM targets and a fixed demo date.
@@ -48,10 +49,61 @@ Requirements expressed as future goals are not claims of implemented behavior.
   own task; do not treat older diagnostic recommendations as an active request.
 - The independent cat-and-mouse story, selected C4-D grey/purple cat, original
   lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
-  All 17 core tests, ten viewer tests and the 32-root animal regression pass. See the
+  All 18 core tests, eleven viewer tests and the 32-root animal regression pass. See the
   visual report for the ladder-clearance correction and verification limits.
   Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
   actual release timing follows the shared animation constants.
+- Rare worker accidents and physical replacement are implemented. Their private
+  deterministic stream does not consume construction/animal randomness. See the
+  accident model below and the visual report for measured costs and limitations.
+
+### Worker accidents and roster lifetime
+
+Worker array indices remain stable reservation/job IDs. `worker_count` counts
+allocated roster slots, not the currently available workforce. A slot's presence
+is PRESENT, ACCIDENT, ABSENT or ENTERING; only PRESENT workers receive ordinary
+work, count as usable crew, participate in occupancy spacing or require digit
+evacuation. A replacement reuses the cleaned slot and increments `incarnation`
+for its appearance. Slots are never compacted on death.
+
+One `building_clock_accident_t` holds the current incident, timing, geometry,
+seed and counters. The bounded phase sequence is APPROACH -> STUMBLE -> FALL ->
+AFTERMATH -> IDLE. Victims must be free-handed, off-duty and outside equipment,
+rope, route and active job ownership. Interrupted maintenance puts its shared
+tool down normally. Node/edge reservations and terminal job ownership references
+are released before approach; loads, rubble and equipment are never abandoned.
+
+The worker walks at the existing speed to an actual nearby platform end, reacts
+for 450 ms, then falls under integer gravity onto the nearest real lower surface.
+The fall column must avoid all digit hazard envelopes. Drops require at least
+48 world units. No invisible floor or geometry repair is introduced. If useful
+work or a rollover arrives before the fall, the incident cancels and the worker
+walks back through the existing platform-return behavior. A fall already begun
+continues; its column and replacement entry are safe from digit collapse.
+
+At impact the worker becomes unavailable. Sixteen transient red pixels are
+sampled from initial velocities, deterministic release delays and constant
+gravity; the highest rises 36 units for an 18-unit body. There is no per-particle
+state, allocation, collision loop or secondary physics. After 900 ms an opaque
+angel rises or an opaque devil descends; integer geometry provides the position,
+and the viewer supplies wings, limbs and accessories. These are presentation
+samples of the semantic event, not simulation entities.
+
+At impact +1400 ms a replacement starts when a safe, free permanent endpoint
+near the screen boundary is available. It visibly hops from off-screen onto
+that endpoint over 650 ms, holding the landing reservation. It then follows real
+permanent navigation to the slot's generated worker station. Construction may
+recall this return route at a graph node. A blocked entry waits rather than
+teleporting. The departed worker's spirit may still be visible while the new
+worker contributes; they are not the same worker reappearing at the impact site.
+
+`building_clock_accidents_set_interval()` configures the mean interval, varied
+by +/-20%; zero disables automatic incidents. The default is 15 simulated
+minutes after the previous incident completes. Busy/no-safe-fall opportunities
+postpone a start by one second. `building_clock_accidents_trigger()` requests a
+safe incident immediately, with automatic, heaven or hell fate, and returns
+false without mutation when none is possible. Stream ID 5 derives from the
+accepted world's root seed. These APIs remain independent of SDL/LVGL/RTC.
 
 Version 6 removes generated standalone vertical support girders and their
 drawing code. Platforms/girders are horizontal; yellow ladders provide vertical

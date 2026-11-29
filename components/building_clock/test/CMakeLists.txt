@@ -148,6 +148,7 @@ add_executable(
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -169,6 +170,7 @@ add_executable(
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -191,6 +193,7 @@ add_executable(
     "../building_clock_runtime_navigation.c"
     "../building_clock_scene.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -211,6 +214,7 @@ add_executable(building_clock_site_tests
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -226,6 +230,7 @@ add_executable(building_clock_upkeep_tests
     "../building_clock_runtime_navigation.c"
     "../building_clock_scene.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -240,6 +245,7 @@ add_executable(building_clock_crane_tests
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -254,6 +260,7 @@ add_executable(building_clock_throughput_tests
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -268,6 +275,7 @@ add_executable(building_clock_bottleneck_trace
     "../building_clock_geometry.c"
     "../building_clock_runtime_navigation.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -284,6 +292,7 @@ add_executable(building_clock_animals_tests
     "../building_clock_runtime_navigation.c"
     "../building_clock_scene.c"
     "../building_clock_animals.c"
+    "../building_clock_accidents.c"
     "../building_clock_simulation.c"
     "../building_clock_upkeep.c"
 )
@@ -291,6 +300,14 @@ target_include_directories(building_clock_animals_tests PRIVATE "../include")
 target_compile_features(building_clock_animals_tests PRIVATE c_std_11)
 target_compile_options(building_clock_animals_tests PRIVATE -Wall -Wextra -Werror)
 add_test(NAME building_clock_animals_tests COMMAND building_clock_animals_tests 32)
+
+get_target_property(ACCIDENT_TEST_SOURCES building_clock_animals_tests SOURCES)
+list(REMOVE_ITEM ACCIDENT_TEST_SOURCES "test_building_clock_animals.c")
+add_executable(building_clock_accident_tests "test_building_clock_accidents.c" ${ACCIDENT_TEST_SOURCES})
+target_include_directories(building_clock_accident_tests PRIVATE "../include")
+target_compile_features(building_clock_accident_tests PRIVATE c_std_11)
+target_compile_options(building_clock_accident_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME building_clock_accident_tests COMMAND building_clock_accident_tests)
 
 add_executable(building_clock_collapse_benchmark EXCLUDE_FROM_ALL
     "benchmark_building_clock_collapse.c"

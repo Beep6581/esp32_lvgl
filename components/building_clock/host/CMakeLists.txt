@@ -19,6 +19,7 @@ add_executable(
     "${BUILDING_CLOCK_DIR}/building_clock_runtime_navigation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_scene.c"
     "${BUILDING_CLOCK_DIR}/building_clock_animals.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_accidents.c"
     "${BUILDING_CLOCK_DIR}/building_clock_simulation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_upkeep.c"
     "${BUILDING_CLOCK_DIR}/building_clock_validation.c"
@@ -68,6 +69,14 @@ target_compile_options(building_clock_break_animation_tests PRIVATE -Wall -Wextr
 target_link_libraries(building_clock_break_animation_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
 add_test(NAME building_clock_break_animation COMMAND building_clock_break_animation_tests)
 set_tests_properties(building_clock_break_animation PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+
+add_executable(building_clock_accident_render_tests "test_building_clock_accidents_render.c" ${VIEWER_SOURCES})
+target_include_directories(building_clock_accident_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_compile_features(building_clock_accident_render_tests PRIVATE c_std_11)
+target_compile_options(building_clock_accident_render_tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(building_clock_accident_render_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
+add_test(NAME building_clock_accident_render COMMAND building_clock_accident_render_tests)
+set_tests_properties(building_clock_accident_render PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(building_clock_animal_render_tests "test_building_clock_animals_render.c" ${VIEWER_SOURCES})
 target_include_directories(building_clock_animal_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
