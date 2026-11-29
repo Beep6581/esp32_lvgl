@@ -2503,6 +2503,8 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
         state->finishing_job_id = BUILDING_CLOCK_INVALID_ID;
         state->finishing_complete = false;
         initialize_digit_structure(&state->incoming, numerals[digit], BUILDING_CLOCK_SECTION_ABSENT);
+        state->permanent_rope_access_checked = false;
+        state->permanent_rope_access_ready = false;
         state->reconstruction_elapsed_ms = 0U;
         changed_count++;
     }
@@ -2906,29 +2908,36 @@ static uint8_t attachment_node(const building_clock_world_t* world, uint8_t atta
 }
 
 static bool ensure_digit_temporary_access(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t digit_id) {
-    const building_clock_digit_structure_t* incoming = &simulation->state.digits[digit_id].incoming;
-    bool rope_access_sufficient = incoming->section_count > 0U;
-    for (uint8_t section = 0U; section < incoming->section_count; section++) {
-        building_clock_rect_t bricks[BUILDING_CLOCK_MAX_VISIBLE_BRICKS_PER_SECTION];
-        const building_clock_section_kind_t kind = incoming->sections[section].kind;
-        const uint8_t count = building_clock_section_visible_bricks(world->digit_work_areas[digit_id].envelope, incoming->numeral, kind, bricks);
-        const uint8_t node = section_target_node(world, digit_id, incoming->numeral, kind);
-        rope_access_sufficient &= rope_platform(world, node, bricks, count) != BUILDING_CLOCK_INVALID_ID;
-        const uint8_t staging = digit_staging_area(world, digit_id);
-        if (staging < world->staging_area_count) {
-            const building_clock_route_request_t request = {
-                .start_node_id = world->staging_areas[staging].access_node_id,
-                .destination_node_id = node,
-                .allow_temporary_connections = false,
-                .allow_machinery_edges = false,
-            };
-            building_clock_route_t route;
-            rope_access_sufficient &= building_clock_find_route(world, &simulation->navigation, &request, &route) == BUILDING_CLOCK_ROUTE_OK;
-        } else {
-            rope_access_sufficient = false;
+    building_clock_digit_state_t* digit = &simulation->state.digits[digit_id];
+    const building_clock_digit_structure_t* incoming = &digit->incoming;
+    /* These routes exclude temporary/machinery edges and ignore reservations.
+     * Nothing mutable can change the answer during the incoming plan's life. */
+    if (!digit->permanent_rope_access_checked) {
+        bool rope_access_sufficient = incoming->section_count > 0U;
+        for (uint8_t section = 0U; section < incoming->section_count; section++) {
+            building_clock_rect_t bricks[BUILDING_CLOCK_MAX_VISIBLE_BRICKS_PER_SECTION];
+            const building_clock_section_kind_t kind = incoming->sections[section].kind;
+            const uint8_t count = building_clock_section_visible_bricks(world->digit_work_areas[digit_id].envelope, incoming->numeral, kind, bricks);
+            const uint8_t node = section_target_node(world, digit_id, incoming->numeral, kind);
+            rope_access_sufficient &= rope_platform(world, node, bricks, count) != BUILDING_CLOCK_INVALID_ID;
+            const uint8_t staging = digit_staging_area(world, digit_id);
+            if (staging < world->staging_area_count) {
+                const building_clock_route_request_t request = {
+                    .start_node_id = world->staging_areas[staging].access_node_id,
+                    .destination_node_id = node,
+                    .allow_temporary_connections = false,
+                    .allow_machinery_edges = false,
+                };
+                building_clock_route_t route;
+                rope_access_sufficient &= building_clock_find_route(world, &simulation->navigation, &request, &route) == BUILDING_CLOCK_ROUTE_OK;
+            } else {
+                rope_access_sufficient = false;
+            }
         }
+        digit->permanent_rope_access_ready = rope_access_sufficient;
+        digit->permanent_rope_access_checked = true;
     }
-    if (rope_access_sufficient) {
+    if (digit->permanent_rope_access_ready) {
         return true;
     }
     const uint8_t digit_mask = (uint8_t)(1U << digit_id);

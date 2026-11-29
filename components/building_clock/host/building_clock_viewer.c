@@ -2170,6 +2170,7 @@ static void print_help(const char* program) {
     puts("  --duration-ms N             Screenshot time or sequence duration in simulated ms");
     puts("  --screenshot FILE           Save a headless capture; .png selects PNG, otherwise BMP");
     puts("  --sequence DIR              Save numbered PNG frames to an existing directory");
+    puts("  --sequence-start-ms N       Advance without rendering before capture (multiple of 50)");
     puts("                             animals sequences default to a complete story (240 s cap)");
     puts("                             accident sequences default to 22 simulated seconds");
     puts("  --frame-ms N                Sequence interval (default 100; positive multiple of 50)");
@@ -2493,6 +2494,7 @@ int main(int argc, char** argv) {
     bool animal_check = false;
     uint32_t frame_ms = 100U;
     uint32_t duration_ms = 0U;
+    uint32_t sequence_start_ms = 0U;
     uint32_t diagnostic_count = 0U;
     for (int argument = 1; argument < argc; argument++) {
         if (strcmp(argv[argument], "--help") == 0 || strcmp(argv[argument], "-h") == 0) {
@@ -2538,6 +2540,8 @@ int main(int argc, char** argv) {
             screenshot_path = argv[++argument];
         } else if (strcmp(argv[argument], "--sequence") == 0 && argument + 1 < argc) {
             sequence_directory = argv[++argument];
+        } else if (strcmp(argv[argument], "--sequence-start-ms") == 0 && argument + 1 < argc) {
+            sequence_start_ms = (uint32_t)strtoul(argv[++argument], NULL, 0);
         } else if (strcmp(argv[argument], "--frame-ms") == 0 && argument + 1 < argc) {
             frame_ms = (uint32_t)strtoul(argv[++argument], NULL, 0);
         } else if (strcmp(argv[argument], "--animation-check") == 0) {
@@ -2582,6 +2586,13 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+    if (sequence_start_ms != 0U && (sequence_directory == NULL || sequence_start_ms % VIEW_STEP_MS != 0U)) {
+        fprintf(stderr, "Sequence start requires --sequence and a multiple of 50 ms\n");
+        SDL_DestroyRenderer(renderer);
+        SDL_FreeSurface(canvas);
+        SDL_Quit();
+        return 2;
+    }
     if (animation_check || animal_check || sequence_directory != NULL) {
         bool success = true;
         if (animal_check) {
@@ -2592,6 +2603,8 @@ int main(int argc, char** argv) {
             fprintf(stderr, "Sequence interval must be a positive multiple of 50 ms\n");
             success = false;
         } else {
+            advance_viewer(&viewer, sequence_start_ms);
+            printf("Sequence starts at simulation ms=%" PRIu64 "\n", viewer.simulation.state.elapsed_ms);
             uint32_t elapsed = 0U;
             unsigned frame = 0U;
             for (;;) {

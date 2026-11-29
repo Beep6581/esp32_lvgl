@@ -400,6 +400,9 @@ typedef struct {
     uint32_t reconstruction_elapsed_ms;
     uint8_t finishing_job_id;
     bool finishing_complete;
+    /* Permanent access depends only on immutable geometry and this plan. */
+    bool permanent_rope_access_checked;
+    bool permanent_rope_access_ready;
 } building_clock_digit_state_t;
 
 typedef enum {

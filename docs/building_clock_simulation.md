@@ -1,8 +1,8 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed on `buildclock`, 2026-11-20, with uncommitted worker accidents and
-afterlife following the animal-clearance checkpoint `2f4c8aa`.
+Reviewed on `buildclock`, 2026-11-30, with an uncommitted continuous-operation
+review following accidents/afterlife/artwork checkpoint `3a5670b`.
 
 ## Current implementation and ChatGPT handoff
 
@@ -49,13 +49,39 @@ Requirements expressed as future goals are not claims of implemented behavior.
   own task; do not treat older diagnostic recommendations as an active request.
 - The independent cat-and-mouse story, selected C4-D grey/purple cat, original
   lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
-  All 18 core tests, eleven viewer tests and the 32-root animal regression pass. See the
+  All 19 core tests, thirteen viewer tests and the 32-root animal regression pass. See the
   visual report for the ladder-clearance correction and verification limits.
   Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
   actual release timing follows the shared animation constants.
 - Rare worker accidents and physical replacement are implemented. Their private
   deterministic stream does not consume construction/animal randomness. See the
   accident model below and the visual report for measured costs and limitations.
+- Five representative worlds each passed 24 continuous simulated hours before
+  and after a measured permanent-rope-access optimization, with byte-identical
+  replay and no detected ownership/slot leaks or stalled unchanged projects.
+  Whole-clock stability in single-digit minutes is 5980/6475 (92.4%) combined,
+  but the central-world outlier is only 67.1%. The separate established 32-root
+  benchmark remains 87/96 (90.6%). See the visual report for seeds, definitions,
+  timing distributions and remaining recovery limitations; do not conflate the
+  two benchmarks or treat the aggregate as a per-world guarantee.
+- Permanent rope-access sufficiency is cached per incoming digit plan. It
+  depends only on immutable geometry and permanent routes, not occupancy,
+  temporary edges or machinery. A target/plan change invalidates it. Failed
+  assessments still use the normal temporary-access lifecycle. Two booleans
+  occupy existing per-digit padding; context/state/snapshot sizes are unchanged.
+- The current core suite is 19 tests; viewer suite is 13. The optimized-build
+  transition-statistics test now compares fields instead of struct padding.
+  Simulation replay still compares complete contexts. Firmware build passes;
+  no Builders renderer/hardware runtime or live calendar is implied.
+
+Continuous checks retain simulation state between natural minute updates;
+they do not reset workers, refill resources or force completion. Background
+activities/accidents use their ordinary scheduling. Only a separately reported
+post-day drain holds the last target to verify eventual active-resource cleanup.
+Bagged bay stock is inventory, not cleared loose-debris slots: the tested bridge
+world has no trolley serving its bays and accumulates counted sacks despite
+having no active-slot leak. Saturation guards prevent wraparound, but complete
+recovery needs a future relay/route solution. This was not silently discarded.
 
 ### Worker accidents and roster lifetime
 

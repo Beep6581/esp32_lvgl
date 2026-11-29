@@ -1,7 +1,7 @@
 # Clock - Builders visual/gameplay status
 
-Reviewed 2026-11-20 on `buildclock`, with uncommitted worker accidents and
-afterlife following checkpoint `2f4c8aa`. This handoff also retains the animal
+Reviewed 2026-11-30 on `buildclock`, with an uncommitted continuous-operation
+review following accidents/artwork commit `3a5670b`. This handoff retains the animal
 story, selected character artwork, mixed crew and faster bottle throws. The
 previously failing ladder-junction regression passes the full 32-root animal
 batch. Living-site and reusable-crane behavior remains unchanged.
@@ -13,6 +13,169 @@ design. The prior throughput document has been removed
 in the current worktree; its historical measurements are not regenerated here.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
+
+## Continuous operation and ESP32 readiness (2026-11-30)
+
+### Qualification method
+
+`building_clock_continuous_tests` starts at stable 23:58 and supplies the next
+minute every 60 simulated seconds. It never resets the world/simulation between
+minutes. Each world below ran 24 hours before and after optimization, each with
+an independent replay. Final primary stepping is 20x50 ms per second, replay
+is 1x1000 ms; complete contexts must agree every second and at each time input.
+This is 120 primary world-hours per version, plus matching replays, with 1440
+minute inputs per world including midnight and unfinished rollovers.
+
+Every second checks scene validity, exact slot counts, section/job/worker
+ownership, carried/suspended loads, crane ownership, edge/node reservations
+and evacuation failures. A digit held at the same target cannot remain unfinished
+for over five minutes. Rapidly superseded minute digits count as throughput
+misses, not automatically as deadlocks. A separate final fixed-target drain
+(44-60 seconds) checks eventual cleanup without resets or forced completion;
+it is excluded from continuous throughput figures. Stored sacks are NOT erased.
+
+No simulation deadlock, stale owner, slot leak, rejected minute input,
+evacuation failure or replay mismatch was detected. The five final days include
+217 deaths and 217 physical replacements, 716/717 completed animal stories
+(one active at the cutoff), 579 crane trips and 761 delivered kits. Existing
+crane/trolley machinery remains reusable; parked lifts/rides are not implemented.
+
+### Throughput and game-time bottlenecks
+
+These are WHOLE-clock stability results during single-digit input intervals,
+including work left from previous minutes. There are 1295 observed single-digit
+windows per world; the first stable minute and final unobserved input are
+excluded. First completion is sampled at one-second resolution. P90 >60 means
+censored by the next minute, not an invented late completion time.
+
+| Family / seed | Stable within 60 s | Rate | P50 | P90 |
+| --- | ---: | ---: | ---: | ---: |
+| Lower route `2827ef2c6643fe98` | 1293/1295 | 99.8% | 49 s | 55 s |
+| Split/bridge `44b05394719c3d48` | 1249/1295 | 96.4% | 44 s | 52 s |
+| Loop `6a09e667f3bcc909` | 1275/1295 | 98.5% | 45 s | 52 s |
+| Two towers `811f470770313572` | 1294/1295 | 99.9% | 44 s | 48 s |
+| Central machinery `a678d9daf251c133` | 869/1295 | 67.1% | 58 s | >60 s |
+| Combined | 5980/6475 | 92.4% | - | - |
+
+Do not hide the central-world outlier behind the aggregate. Fresh read-only
+traces for its isolated 7->8 transition show 66.9 s: foundation supply at
+28.45 s, first foundation brick at 45.10 s, foundation secured at 47.15 s,
+top secured at 64.45 s and stable at 66.90 s. Worker 4 spends 18.85 s travelling,
+11.30 s in rope travel and 10.90 s waiting for a rope lane. Worker 5 spends
+47.25 s without a pending job. Supply/access journeys, work-front contention
+and dependencies limit useful parallel work, rather than a resource leak.
+No wider logistics redesign or worker-speed change was made to improve scores.
+
+The established separate 32-root benchmark is unchanged before/after:
+87/96 (90.6%) within 60 seconds with six plus relief; fixed nine is 92/96.
+All 480 benchmark cases finish without timeouts. Those independent cases reset
+between trials and do not replace the uninterrupted qualification above.
+
+### Measured CPU hotspot and optimization
+
+An `-O2 -g -pg` host profile of twelve central-world hours found 2,125,444
+route queries, consuming 80.9% of sampled CPU. Of these, 1,833,306 came from
+`ensure_digit_temporary_access`, repeatedly checking identical permanent access.
+Two per-digit booleans now cache whether that assessment was checked/sufficient,
+invalidated on a new incoming plan. These queries exclude temporary/machinery
+edges and ignore reservations, so their result depends only on immutable
+geometry and that plan. Negative results still execute the existing temporary
+structure logic. No evacuation, occupancy or safety work is skipped.
+
+Matched profiling drops to 299,874 route queries (85.9% fewer); total sampled
+time falls from about 21.2 to 2.7 seconds. Remaining routing is still the largest
+sampled cost. This is not a change to game speed, action lengths or cadence.
+
+The following times measure only the primary simulation call, not replay,
+invariant checks or rendering. Each row has 1,728,000 50 ms samples. Host:
+AMD Ryzen 9 5900X, GCC `-O2`, assertions enabled, `clock()` overhead included.
+
+| Family | Mean before | Mean after | Maximum after |
+| --- | ---: | ---: | ---: |
+| Lower route | 12.018 us | 4.452 us | 1631 us |
+| Split/bridge | 19.731 us | 3.924 us | 1879 us |
+| Loop | 18.698 us | 4.474 us | 1973 us |
+| Towers | 18.414 us | 5.792 us | 2966 us |
+| Central | 28.451 us | 3.938 us | 1642 us |
+
+At least 95% of optimized calls fall in the 0-5 us bin; route/assignment bursts
+remain. Host measurements are not worst-case bounds or ESP32 deadline promises.
+All before/after behavioral summaries match: completion timing, utilization
+and every recorded counter. All 1083 late-run SDL PNG captures are identical.
+
+### Memory, limits and unresolved risks
+
+The cache fits existing padding. Host/Xtensa sizes remain: world 7688 B,
+context 11592 B (including state 10664 B), snapshot 11456 B, worker 312 B.
+One world + context + snapshot is 30,736 B before renderer/stacks/buffers;
+do not double-count the contained state or place this aggregate on a small
+task stack. No production heap allocation or per-brick/particle state was added.
+
+Observed natural-day peaks: workers 9/9, jobs 31/48, loads 8/8, loose debris
+23/32, falling sections 15/20, nav nodes 95/112 and edges 101/192. These worlds
+used ropes, not temporary structures (0/8); existing tests cover the broader
+mechanisms. No capacity delay occurred. The full load pool is real supply
+pressure, not automatic justification to increase it.
+
+Xtensa `-O2 -fstack-usage` reports 1200 B own frames for route finding and job
+assignment, which can nest. This is not a task stack high-water measurement.
+Target CPU, rendering cost and interaction with RGB/PSRAM still need hardware
+profiling after application integration; no cycle-rate scaling was assumed.
+Only 50 ms versus 1000 ms stepping was qualified here, not arbitrary render
+deltas. Keep a fixed simulation cadence separate from LVGL refresh, and retain
+any `unconsumed_ms` returned by the bounded step API when integrating time.
+
+The split/bridge trolley is at x=206..286, y=354; all debris service points
+are at y=372, x=86,170,312,397. It cannot service those bays. This world recovers
+no sacks and retains 7658 stored sacks after the drain, with a per-bay peak of
+6878 during the day. These are counted inventory, not leaked load/job slots or
+heap growth. Existing uint16 saturation guards prevent wraparound, but eventual
+saturation and incomplete visible recovery remain limitations. A manual relay
+or a recovery-capable generated route is needed; stock deletion or new
+transport behavior was not smuggled into this review. Other worlds empty their
+stored sacks. The loop has no natural off-duty accident opportunity in its day;
+the other four exercise all 217 deaths/replacements. Frequency is opportunity-
+dependent, not a promise of one incident every fifteen minutes.
+
+### Visual review, test correction and reproduction
+
+`--sequence-start-ms` advances the actual viewer without rendering the warm-up,
+then captures a short late window. Inspected ordered native-size 500 ms frames
+across complete three-minute sequences: loop/central through midnight after
+9 h 21 min 30 s, and split/bridge after 23 h 15 min. Rebuilds keep progressing,
+the central world visibly falls behind, and bridge sacks remain at real bays.
+Some clearing/roof crowding persists. Default rendering is unchanged.
+
+The optimized build exposed an old host-test defect: `memcmp` compared a
+statistics struct returned by value, including two unspecified trailing padding
+bytes (offsets 30/31 of 32). Every field matched. The test now compares all its
+fields explicitly. Full simulation replay remains byte-compared.
+
+Verification: 19/19 core tests, 13/13 viewer tests, five one-hour replay worlds
+under ASan/UBSan (leak detection disabled), strict portable-core host/Xtensa
+compilation, formatting/ASCII/diff checks and ESP-IDF build pass. The clean
+firmware build has existing FreeRTOS-header unused-function warnings, not new
+Builders warnings. Nothing was flashed or changed in display/dependency config.
+
+Ignored artifacts are under `build/continuous/`: `final_world*.log` before,
+`after_world*.log`, `throughput32*.log`, `gprof*.txt`, `stack_frames.txt`,
+`late_sequences.png`, `midnight.mp4`, `central.mp4`, the three PNG directories
+and their before/after checksum logs. No generated artifacts are tracked.
+
+```sh
+cmake -S components/building_clock/test -B build/building_clock_tests \
+  -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_C_FLAGS_DEBUG=-O2 -g'
+cmake --build build/building_clock_tests -j
+build/building_clock_tests/building_clock_continuous_tests \
+  --minutes 1440 --replay --profile-quanta
+build/building_clock_tests/building_clock_throughput_tests 32
+ctest --test-dir build/building_clock_tests --output-on-failure
+```
+
+`--world 0..4` selects a table row. Normal CTest runs ten minutes per world;
+day-long qualification is explicit. Renderer/app wiring, live calendar,
+minute-ahead scheduling and transport redesign remain deferred. Changes are
+uncommitted for review.
 
 ## Worker accidents and afterlife: current evaluation
 
@@ -75,17 +238,20 @@ Representative seeds and observations:
 - Loop-world rollover at 1350 ms, after takeoff: the fall and departure continue
   while `14:37 -> 14:38` rebuilds. The newcomer enters safely and joins work.
 
-Evaluation artifacts, intentionally untracked under `build/accidents/`:
+Earlier evaluation artifacts, then untracked under `build/accidents/`:
 `heaven.gif`, `hell.gif`, `impact-sheet.png`, `angel-sheet.png`,
 `devil-sheet.png`, `worlds.png`, and the `heaven/`, `hell/`, `central/`,
 `bridge/`, `towers/`, `lower/` and `rollover/` PNG sequences. These were
 inspected as ordered frames/contact strips, not a real-device performance test.
+They were deleted in the requested build cleanup; the tools can regenerate
+them. Current continuous-review artifacts are listed above.
 Use `--scenario accident --afterlife heaven|hell`, or `A` during quiet play;
 see the host README for complete commands.
 
 ### Verification, performance and limitations
 
-The final core suite passes 18/18; SDL viewer checks pass 11/11. New tests cover
+At the accident checkpoint the core suite passed 18/18 and viewer checks 11/11.
+Those tests cover
 ballistic apex/acceleration, exact impact, opacity/pixel visibility, real entry,
 resource refusal/cleanup, repeated replacement, pre-fall cancellation,
 rollover during falling and byte-identical simulation/snapshot replay. ASan and
@@ -123,7 +289,8 @@ host measurements were approximately 0.14 us to sample all sixteen particles,
 0.003 us for a disabled incident update and 0.66 us per active 50 ms update
 (including rare entry route queries/reset copies). Actual SDL software drawing
 measured about 3.2 us for splash and 4.7 us for spirit per frame including
-present. These are host measurements, not ESP32 timing guarantees. Xtensa
+present at that earlier artwork checkpoint. These are historical host numbers,
+not a current-renderer profile or ESP32 timing guarantees. Xtensa
 `-Og` reports 416 bytes for the replacement helper's own stack frame; nested
 existing route-finding storage is additional.
 

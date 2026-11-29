@@ -50,6 +50,40 @@ continuous time interactively; `M` advances the target minute immediately.
 ```sh
 build/building_clock_viewer/building_clock_viewer --seed 0xf9fd2ded6d5b25c6 --scenario continuous
 ```
+
+Capture a late continuous-time window without exporting hours of warm-up frames.
+This advances the same live simulation; it does not restore/reset a checkpoint:
+
+```sh
+mkdir -p build/continuous/midnight
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario continuous \
+    --sequence-start-ms 33690000 --sequence build/continuous/midnight \
+    --duration-ms 180000 --frame-ms 500
+```
+
+`--sequence-start-ms` requires `--sequence` and a multiple of 50 ms. The start
+is measured from initial simulation time; `--duration-ms` is the captured window
+length. This example covers midnight after 9 h 21 min 30 s of actual warm-up.
+
+The headless qualification harness is built separately:
+
+```sh
+cmake -S components/building_clock/test -B build/building_clock_tests \
+    -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_C_FLAGS_DEBUG=-O2 -g'
+cmake --build build/building_clock_tests -j
+build/building_clock_tests/building_clock_continuous_tests \
+    --minutes 1440 --replay --profile-quanta
+```
+
+It runs all five topology families for a day each with natural minute inputs,
+replay, ownership checks and a separately reported final fixed-target drain.
+`--world 0..4` selects one family. `--profile-quanta` measures primary 50 ms
+calls while checking equivalence to replay's 1000 ms calls. CPU numbers are
+host-only and include timer overhead. CTest runs a ten-minute-per-world smoke
+test; the full day run is explicit. See the visual handoff for results and the
+central-world throughput/bridge recovery limitations.
+
 A deterministic screenshot can be made
 without opening an interactive window:
 

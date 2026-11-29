@@ -693,7 +693,12 @@ static transition_batch_stats_t run_transition_batch(void) {
 static void test_long_run_transition_batch(void) {
     const transition_batch_stats_t first = run_transition_batch();
     const transition_batch_stats_t replay = run_transition_batch();
-    expect_true(memcmp(&first, &replay, sizeof(first)) == 0, "long-run transition batch replays deterministically");
+    /* Struct returns need not preserve padding bytes. Compare every statistic,
+     * not the two unspecified trailing bytes in this host-only summary. */
+    expect_true(first.transitions == replay.transitions && first.digits_changed == replay.digits_changed && first.workers_evacuated == replay.workers_evacuated &&
+                    first.jobs_interrupted == replay.jobs_interrupted && first.debris_created == replay.debris_created && first.evacuation_failures == replay.evacuation_failures &&
+                    first.capacity_delays == replay.capacity_delays && first.maximum_falling == replay.maximum_falling && first.maximum_debris == replay.maximum_debris,
+                "long-run transition batch replays deterministically");
     expect_true(first.transitions == TRANSITION_BATCH_COUNT && first.evacuation_failures == 0U && first.capacity_delays == 0U,
                 "long-run transition batch completes without safety or capacity failures");
 
