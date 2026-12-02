@@ -29,6 +29,12 @@ static bool state_counts_are_valid(const building_clock_world_t* world, const bu
             return false;
         }
     }
+    for (uint8_t bay = 0U; bay < world->debris_bay_count; bay++) {
+        const building_clock_recovery_chute_t* chute = &state->recovery_chutes[bay];
+        if (chute->elapsed_ms > BUILDING_CLOCK_RECOVERY_CHUTE_MS || chute->waiting_ms > BUILDING_CLOCK_RECOVERY_TROLLEY_GRACE_MS || (!chute->carrying_sack && chute->elapsed_ms != 0U)) {
+            return false;
+        }
+    }
     for (uint8_t worker = 0U; worker < state->worker_count; worker++) {
         const building_clock_worker_t* w = &state->workers[worker];
         if (w->presence > BUILDING_CLOCK_WORKER_ENTERING ||

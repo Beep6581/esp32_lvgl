@@ -64,6 +64,17 @@ static bool live(const building_clock_job_t* job) {
     return job->status != BUILDING_CLOCK_JOB_UNUSED && job->status != BUILDING_CLOCK_JOB_COMPLETE && job->status != BUILDING_CLOCK_JOB_CANCELLED;
 }
 
+static unsigned pending_recovery(void) {
+    unsigned pending = 0U;
+    for (unsigned bay = 0U; bay < world.debris_bay_count; bay++) {
+        pending += simulation.state.recovery_sacks[bay];
+        pending += simulation.state.recovery_chutes[bay].carrying_sack ? 1U : 0U;
+    }
+    for (unsigned cart = 0U; cart < simulation.state.cart_count; cart++)
+        pending += simulation.state.carts[cart].rubble_sacks;
+    return pending;
+}
+
 static void invariants(void) {
     const building_clock_simulation_state_t* state = &simulation.state;
     CHECK(building_clock_scene_capture(&world, &simulation, &scene) == BUILDING_CLOCK_SCENE_OK);
@@ -142,6 +153,8 @@ static void invariants(void) {
     }
     CHECK(jobs == state->used_job_slot_count && loads == state->used_load_slot_count);
     CHECK(debris == state->used_debris_slot_count && temporary == state->used_temp_structure_slot_count);
+    CHECK((uint64_t)simulation.metrics.debris_created == (uint64_t)debris + pending_recovery() + simulation.metrics.rubble_sacks_recovered);
+    CHECK(state->depot_inventory[0].quantity[BUILDING_CLOCK_MATERIAL_LOOSE_MASONRY] == simulation.metrics.rubble_sacks_recovered);
     for (unsigned d = 0; d < 4; d++)
         for (unsigned section = 0; section < state->digits[d].incoming.section_count; section++) {
             const uint8_t job = state->digits[d].incoming.sections[section].assigned_job_id;
@@ -268,12 +281,13 @@ static void run(unsigned minutes, unsigned index, bool compare) {
     printf("RESULT world=%u single=%u/%u whole-clock-stable=%u unfinished-inputs=%u stable-seconds=%" PRIu64 " active=%.1f%% wait=%.1f%% ambient=%.1f%% cpu=%.3fs sim-hour-cpu=%.3fs\n", index,
            single_stable, single, all_stable, unfinished, stable_seconds, 100.0 * (double)active_samples / (double)workers_sampled, 100.0 * (double)wait_samples / (double)workers_sampled,
            100.0 * (double)ambient_samples / (double)workers_sampled, cpu, cpu * 60.0 / minutes);
-    printf(
-        "COUNTERS world=%u completed-digits=%u jobs=%u cancelled=%u routes-failed=%u waits=%u capacity-delays=%u crane=%u delivered=%u recovered=%u animal=%u/%u accident=%u/%u/%u peak=%u/%u/%u/%u\n",
-        index, simulation.metrics.digits_completed, simulation.metrics.jobs_completed, simulation.metrics.jobs_cancelled, simulation.metrics.route_failures, simulation.metrics.wait_events,
-        simulation.metrics.transition_capacity_delays, simulation.metrics.crane_trips, simulation.metrics.crane_kits_delivered, simulation.metrics.rubble_sacks_recovered,
-        simulation.state.animals.sequences_completed, simulation.state.animals.sequences_started, simulation.state.accident.deaths, simulation.state.accident.replacements,
-        simulation.state.accident.aborted, simulation.metrics.peak_job_slots, simulation.metrics.peak_load_slots, simulation.metrics.peak_debris_pieces, simulation.metrics.peak_falling_sections);
+    printf("COUNTERS world=%u completed-digits=%u jobs=%u cancelled=%u routes-failed=%u waits=%u capacity-delays=%u crane=%u delivered=%u recovered=%u chute=%u pending=%u created=%u animal=%u/%u "
+           "accident=%u/%u/%u peak=%u/%u/%u/%u\n",
+           index, simulation.metrics.digits_completed, simulation.metrics.jobs_completed, simulation.metrics.jobs_cancelled, simulation.metrics.route_failures, simulation.metrics.wait_events,
+           simulation.metrics.transition_capacity_delays, simulation.metrics.crane_trips, simulation.metrics.crane_kits_delivered, simulation.metrics.rubble_sacks_recovered,
+           simulation.metrics.chute_sacks_recovered, pending_recovery(), simulation.metrics.debris_created, simulation.state.animals.sequences_completed, simulation.state.animals.sequences_started,
+           simulation.state.accident.deaths, simulation.state.accident.replacements, simulation.state.accident.aborted, simulation.metrics.peak_job_slots, simulation.metrics.peak_load_slots,
+           simulation.metrics.peak_debris_pieces, simulation.metrics.peak_falling_sections);
     unsigned total = 0U, p50 = single == 0U ? 0U : 61U, p90 = p50;
     for (unsigned second = 1U; second < 62U; second++) {
         total += single_seconds[second];
@@ -297,12 +311,13 @@ static void run(unsigned minutes, unsigned index, bool compare) {
            profile_quanta ? 50U : 1000U, observed.calls, (double)observed.ticks * 1e6 / CLOCKS_PER_SEC / (double)observed.calls, p95_bucket == 127U ? ">=" : "<",
            p95_bucket == 127U ? 635U : (p95_bucket + 1U) * 5U, (double)observed.peak * 1e6 / CLOCKS_PER_SEC, observed.peak_ms);
     unsigned drain = 0U;
-    while (building_clock_simulation_transition_active(&simulation) && drain < 600U) {
+    while ((building_clock_simulation_transition_active(&simulation) || pending_recovery() > 0U || simulation.state.used_debris_slot_count > 0U) && drain < 600U) {
         advance(compare);
         drain++;
     }
     CHECK(!building_clock_simulation_transition_active(&simulation));
     CHECK(simulation.state.used_load_slot_count == 0U && simulation.state.used_debris_slot_count == 0U && simulation.state.used_temp_structure_slot_count == 0U);
+    CHECK(pending_recovery() == 0U && simulation.metrics.rubble_sacks_recovered == simulation.metrics.debris_created);
     unsigned stored = 0U;
     for (unsigned bay = 0U; bay < world.debris_bay_count; bay++)
         stored += simulation.state.recovery_sacks[bay];

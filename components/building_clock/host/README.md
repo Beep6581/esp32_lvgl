@@ -10,6 +10,9 @@ labels. Builders control their own ropes, spare crew walk to quiet
 spots on broad platforms, and crews bag, carry and recover actual rubble using
 loaded site trolleys. Stable-clock recovery jobs fetch equipment through the
 normal navigation graph and yield safely to useful construction.
+Bay trays also feed visible gravity recovery outlets: unserved bays drain
+locally, while trolley-served bays use them only for old or excess stock.
+Every sack remains accounted for through collection; no porter steals builders.
 Pallets, baskets, bottom-up access erection and bounded site-event feedback
 make construction readable without debug text. A cyan-blue crane now carries
 real kit pallets when route/crew estimates favor it over manual delivery. Its
@@ -81,8 +84,17 @@ replay, ownership checks and a separately reported final fixed-target drain.
 `--world 0..4` selects one family. `--profile-quanta` measures primary 50 ms
 calls while checking equivalence to replay's 1000 ms calls. CPU numbers are
 host-only and include timer overhead. CTest runs a ten-minute-per-world smoke
-test; the full day run is explicit. See the visual handoff for results and the
-central-world throughput/bridge recovery limitations.
+test; the full day run is explicit. A separate final fixed-target drain now
+requires bay, chute and trolley cargo to empty as well as construction slots.
+Every second checks complete rubble conservation. See the visual handoff for
+the recovery results and remaining central-world throughput limitation.
+
+Reproduce the formerly blocked bridge world over a full week:
+
+```sh
+build/building_clock_tests/building_clock_continuous_tests \
+    --world 1 --minutes 10080 --replay --profile-quanta
+```
 
 A deterministic screenshot can be made
 without opening an interactive window:

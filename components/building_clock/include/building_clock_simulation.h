@@ -14,6 +14,8 @@ extern "C" {
 #define BUILDING_CLOCK_SIMULATION_MAX_STEP_MS 1000U
 #define BUILDING_CLOCK_SIMULATION_QUANTUM_MS 50U
 #define BUILDING_CLOCK_CART_TRANSFER_MS 900U
+#define BUILDING_CLOCK_RECOVERY_CHUTE_MS 1200U
+#define BUILDING_CLOCK_RECOVERY_TROLLEY_GRACE_MS 60000U
 #define BUILDING_CLOCK_WALK_MS_PER_UNIT 12U
 #define BUILDING_CLOCK_BOTTLE_THROW_START_MS 1650U
 #define BUILDING_CLOCK_BOTTLE_WINDUP_MS 75U
@@ -87,6 +89,7 @@ typedef struct {
     uint32_t transition_capacity_delays;
     uint32_t debris_cleared;
     uint32_t rubble_sacks_recovered;
+    uint32_t chute_sacks_recovered;
     uint32_t trolley_loads_delivered;
     uint32_t sections_staged;
     uint32_t sections_placed;

@@ -1,7 +1,7 @@
 # Clock - Builders visual/gameplay status
 
-Reviewed 2026-11-30 on `buildclock`, with an uncommitted continuous-operation
-review following accidents/artwork commit `3a5670b`. This handoff retains the animal
+Reviewed 2026-12-02 on `buildclock`, with uncommitted complete debris recovery
+following continuous-operation commit `4991679`. This handoff retains the animal
 story, selected character artwork, mixed crew and faster bottle throws. The
 previously failing ladder-junction regression passes the full 32-root animal
 batch. Living-site and reusable-crane behavior remains unchanged.
@@ -14,7 +14,117 @@ in the current worktree; its historical measurements are not regenerated here.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
 
-## Continuous operation and ESP32 readiness (2026-11-30)
+## Complete debris recovery (2026-12-02)
+
+### Solution and visible behavior
+
+The failure was geometric, not a lost-job problem: bridge seed
+`0x44b05394719c3d48` has a trolley at y=354 while every bay service node is
+at y=372. No flat trolley route reaches any bay. Previously this left 7658
+sacks after the day/drain, with a peak of 6878 at one bay.
+
+Each existing below-platform bay now contains a small gravity gate above a
+collection hopper, entirely inside its generated rectangle. Workers still bag
+and physically carry each collapsed section to that bay. A real queued sack
+enters the gate, pauses for 600 ms, drops under integer quadratic gravity for
+600 ms, and is credited only on arrival in the bottom collection hopper.
+The aggregate recovered-supply ledger is the existing depot loose-masonry
+quantity; this is local collection, not an invented path to a remote depot.
+Reclaimed stock remains counted and is not deleted or automatically converted
+into construction kits.
+
+Unserved bays start discharging immediately. Flat trolley access is cached
+once using the existing collection rule. Served bays retain their trolley
+operation and use the outlet only above eight queued sacks or after a 60-second
+grace period. Active trolley collection takes priority. Queue age resets only
+when empty, so never-ending construction cannot keep postponing recovery.
+The outlets need no worker, path search, load slot, RNG or reservation and are
+independent of minute rollover. No generator/geometry/navigation change,
+construction speed increase, crew expansion or clock reset was needed.
+
+Captured a complete native-resolution, 100 ms/frame bridge single-digit
+sequence: `build/recovery/bridge_transition.mp4`, with a short close-up
+`build/recovery/bay_recovery.gif` and consecutive-frame sheet
+`build/recovery/recovery_frames.png`. Inspection covered native full frames at
+10, 15 and 22 seconds and consecutive outlet frames around the handoff. Bags
+move from worker to tray, through the
+opening gate, and into the bottom hopper; no remote steering/teleporting cargo.
+Outlets are deliberately tiny relative to workers/digits. Trolleys still carry
+real loads in served worlds. The pile display is bounded (two visible waiting
+sacks); the inventory count is not capped to the drawing.
+
+### Verification and continuous results
+
+All five prior qualification seeds ran another uninterrupted 24 hours, with
+natural minute inputs, ordinary machinery/incidental activity/accidents and
+replacement, full replay and 50/1000 ms chunking comparisons. Conservation is
+checked every second: created = live debris + waiting stock + outlet cargo +
+trolley cargo + recovered. No owner/reference/reservation failure, rejected
+minute, evacuation failure, capacity delay or five-minute unchanged-project
+stall occurred. No simulation reset, stock deletion or forced completion was
+used. The separate final fixed-target drain now requires *all* recovery cargo
+to empty, not merely construction slots.
+
+| Family | Single-digit stable <=60 s, before -> after (/1295) | Recovered / created at day cutoff | Via bay outlets | Peak stock per bay | Final drain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lower route | 1293 -> 1294 | 7524 / 7524 | 927 | 11 | 53 s |
+| Split/bridge | 1249 -> 1249 | 7655 / 7655 | 7655 | 3 | 44 s |
+| Asymmetric loop | 1275 -> 1274 | 7643 / 7643 | 551 | 8 | 45 s |
+| Two towers | 1294 -> 1293 | 7596 / 7596 | 1232 | 11 | 47 s |
+| Central machinery | 869 -> 881 | 7009 / 7009 | 225 | 7 | 57 s |
+
+All bay/outlet/trolley cargo is zero at the day cutoffs and after final drains;
+the last target still produces additional correctly recovered rubble during
+the drain. Aggregate continuous single-digit completion is now 5991/6475
+(92.5%), versus 5980/6475 (92.4%). The central world's 68.0% remains a known
+construction-logistics outlier, not a recovery backlog. Minor timing/accident
+differences in trolley-served worlds are expected because background work has
+changed; this is a gameplay correction, not a byte-identical old/new simulation.
+
+A separate bridge run continued for seven uninterrupted days (10080 minute
+inputs), including repeated midnights and unfinished rollovers. It recovered
+53622/53622 created sacks at the measurement cutoff, all through bay outlets,
+with zero pending cargo and a maximum of three queued sacks at any bay. After
+the final 44-second fixed-target drain all cargo was again empty. It completed
+8780/9071 single-digit windows within a minute (96.8%), 1008 animal stories and
+148 deaths/replacements, with zero route failures, capacity delays or detected
+ownership/replay/invariant failures. The peak queue did not grow with time.
+
+The separate established 32-root benchmark retains **87/96 (90.6%)** with six
+plus relief, and 92/96 with fixed nine. All 480 cases finish; traversal speeds
+and construction action durations are unchanged.
+
+Focused site tests drain all 128 bays in 32 accepted worlds, ten outside trolley
+reach, with exact conservation and 50/1000 ms replay. They also cover an outlet
+already loaded at rollover, trolley grace expiry without available dispatch,
+inventory beyond 65535, UINT32_MAX backpressure (including already travelling
+sacks), and a genuinely full bay retaining a real worker's carried debris/job.
+The previous solo-worker trolley recall test now supplies fresh cargo after
+its long rebuild: assuming old stock survives indefinitely is no longer valid.
+
+### Resources, checks and remaining limits
+
+Four six-byte outlet records add 24 B. Nine four-kind inventories widened from
+uint16_t to uint32_t add 72 B. Context/snapshot each grow 104 B including the
+new outlet-delivery metric and alignment: context 11696 B, state 10760 B,
+snapshot 11560 B. World 7688 B, worker 312 B and all entity capacities are
+unchanged. World + context + snapshot = 30944 B (+208 B). No allocation or
+per-sack physics objects were introduced. Processing is four bounded outlet
+updates per 50 ms quantum; no new runtime graph search. Mean host primary-step
+CPU was 3.9-5.3 us in the day runs, with p95 below 5 us (same host methodology
+as the earlier review); these are not ESP32 CPU measurements.
+
+All 19 core and 13 viewer tests, strict portable C compilation, formatting,
+ASCII/diff checks, sanitizer site/five-family one-hour replay tests and full
+ESP-IDF build pass. Nothing flashed. Evidence/logs are ignored under
+`build/recovery/`; no build output is part of the change.
+
+Inventory is finite: UINT32_MAX recovered stock deliberately blocks incoming
+cargo rather than silently dropping it. No downstream reuse/export system is
+implemented here. Generator reach probabilities, central-world construction
+logistics and final ESP32 renderer/integration remain separate tasks.
+
+## Continuous operation and ESP32 readiness (2026-11-30, historical baseline)
 
 ### Qualification method
 

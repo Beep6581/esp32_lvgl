@@ -1,8 +1,8 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed on `buildclock`, 2026-11-30, with an uncommitted continuous-operation
-review following accidents/afterlife/artwork checkpoint `3a5670b`.
+Reviewed on `buildclock`, 2026-12-02, with an uncommitted complete-recovery
+change following continuous-operation checkpoint `4991679`.
 
 ## Current implementation and ChatGPT handoff
 
@@ -30,7 +30,10 @@ Requirements expressed as future goals are not claims of implemented behavior.
 - Functional equipment: self-managed rope clamps/harnesses, optional idle
   winching, installed temporary access and worker-operated rubble trolleys.
   Clearing bags rubble, carries it to real bays, then loaded trolleys deliver
-  sacks to recovery chutes. Stable crews fetch equipment through real routes.
+  sacks to recovery chutes. Each bay also has a gravity outlet into a recovery
+  collection hopper within its existing footprint. Unserved bays drain there;
+  served bays give trolleys priority before draining old/excess stock. Stable
+  crews fetch equipment through real routes.
   A worker-operated crane now competes with manual kit delivery using route,
   hoist and loading estimates. No receiving builder is required to land real kits
   on roof receiving trestles; manual transport remains the default/fallback.
@@ -62,7 +65,7 @@ Requirements expressed as future goals are not claims of implemented behavior.
   Whole-clock stability in single-digit minutes is 5980/6475 (92.4%) combined,
   but the central-world outlier is only 67.1%. The separate established 32-root
   benchmark remains 87/96 (90.6%). See the visual report for seeds, definitions,
-  timing distributions and remaining recovery limitations; do not conflate the
+  timing distributions and subsequent recovery correction; do not conflate the
   two benchmarks or treat the aggregate as a per-world guarantee.
 - Permanent rope-access sufficiency is cached per incoming digit plan. It
   depends only on immutable geometry and permanent routes, not occupancy,
@@ -78,10 +81,11 @@ Continuous checks retain simulation state between natural minute updates;
 they do not reset workers, refill resources or force completion. Background
 activities/accidents use their ordinary scheduling. Only a separately reported
 post-day drain holds the last target to verify eventual active-resource cleanup.
-Bagged bay stock is inventory, not cleared loose-debris slots: the tested bridge
-world has no trolley serving its bays and accumulates counted sacks despite
-having no active-slot leak. Saturation guards prevent wraparound, but complete
-recovery needs a future relay/route solution. This was not silently discarded.
+Bagged bay stock is inventory, not cleared loose-debris slots. The bridge world's
+unserved bays previously accumulated 7658 sacks/day despite no active-slot leak.
+The 2026-12-02 recovery outlets correct this: a day in each family and a separate
+seven-day bridge run check conservation, bounded backlog and eventual emptying
+without resetting state. See the visual handoff for exact counts and limits.
 
 ### Worker accidents and roster lifetime
 
@@ -975,9 +979,31 @@ Current clearing walks to a platform work spot, bags rubble and carries the
 same debris record to its generated service bay. Bagged cargo no longer blocks
 foundation clearance, but its job and ownership persist until delivery. A
 cancelled carrier puts the sack down for reassignment. Bay stocks and trolley
-cargo remain explicit bounded state; depot recovery inventory increases only
-at the trolley route's depot-side recovery chute. Bays without compatible
-trolley access retain their stock rather than silently crediting inventory.
+cargo remain explicit bounded state. Each below-platform bay includes a gravity
+gate and collection hopper inside its generated rectangle, requiring no new
+walkable geometry or graph nodes. The gate takes one actually delivered sack,
+holds it visibly for 600 ms, then releases it down the outlet for 600 ms. Only
+arrival in the collection hopper credits recovered masonry. This is local
+collection, not an invisible worker relay to a distant depot. The existing
+depot loose-masonry quantity is the aggregate recovered-supply ledger; this
+change does not spawn kits from that stock or claim physical conservation of
+prefabricated kit supply.
+
+Trolley reach is assessed once from the same flat-surface and route-span rule
+used for collection. Unserved bays discharge immediately. Served bays discharge
+when more than eight sacks wait, or after 60 seconds with queued stock. An
+actively collecting trolley has priority. The age threshold persists until the
+queue empties so continuous construction cannot indefinitely postpone recovery.
+An outlet needs no worker/reservation/load slot and continues safely through
+rollovers and accidents. One sack per bay is in flight, owned by a six-byte
+record (elapsed time, wait age, cargo flag, immutable trolley reach flag).
+
+Depot/staging inventory quantities are now uint32_t. Full recovered inventory
+retains trolley/chute cargo until capacity is available; a full uint16_t bay
+retains the clearing worker's sack and job instead of deleting it. Counts are
+finite and backpressure is explicit, not silent saturation/disposal. Continuous
+tests check created = live debris + bay stock + chute cargo + cart cargo +
+recovered on every simulated second, plus replay and ownership invariants.
 Small section-labeled brick kits originate at the actual depot, whose stock
 can be replenished without strict conservation. Couriers carry them to staging
 or a reachable roof cache and unpack them. Builders pick up those physical kits

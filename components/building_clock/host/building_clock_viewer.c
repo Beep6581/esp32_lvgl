@@ -326,7 +326,7 @@ static void draw_machinery(SDL_Renderer* renderer, const building_clock_scene_sn
                 (void)SDL_RenderDrawLine(renderer, position.x - 4, position.y - 5, position.x - 8, position.y + 1);
                 if (cart->pickup_bay_id < world->debris_bay_count) {
                     const building_clock_rect_t bay = world->debris_bays[cart->pickup_bay_id].area;
-                    const int bottom = bay.y + (int)bay.height - 2;
+                    const int bottom = bay.y + 8;
                     y = bottom + (y - bottom) * progress / 1000;
                     fill_rect(renderer, position.x - 1, position.y - 15, 2, 10, COLOR_STEEL);
                     fill_rect(renderer, position.x - 2, position.y - 17, 5, 4, COLOR_BOOTS);
@@ -358,6 +358,17 @@ static void draw_machinery(SDL_Renderer* renderer, const building_clock_scene_sn
     }
     for (uint8_t bay = 0U; bay < world->debris_bay_count; bay++) {
         const building_clock_rect_t area = world->debris_bays[bay].area;
+        const building_clock_recovery_chute_t* chute = &scene->state.recovery_chutes[bay];
+        const int center = area.x + (int)area.width / 2;
+        const int bottom = area.y + (int)area.height - 2;
+        const bool open = chute->carrying_sack && chute->elapsed_ms >= BUILDING_CLOCK_RECOVERY_CHUTE_MS / 2U;
+        /* Sacks wait on a tray above a narrow gravity gate. The bottom lip is
+         * the recovery collection hopper, not an unexplained disappearance. */
+        fill_rect(renderer, area.x + 2, area.y + 9, (int)area.width - 4, 2, COLOR_STEEL_DARK);
+        fill_rect(renderer, center - 4, area.y + 9, 8, 2, open ? COLOR_BACKGROUND : COLOR_STEEL);
+        set_color(renderer, COLOR_ROPE);
+        (void)SDL_RenderDrawLine(renderer, center - 5, area.y + 11, center - 3, bottom);
+        (void)SDL_RenderDrawLine(renderer, center + 4, area.y + 11, center + 2, bottom);
         unsigned stock = scene->state.recovery_sacks[bay];
         for (uint8_t id = 0U; id < scene->state.cart_count; id++) {
             const building_clock_cart_t* cart = &scene->state.carts[id];
@@ -366,10 +377,18 @@ static void draw_machinery(SDL_Renderer* renderer, const building_clock_scene_sn
                 stock--;
             }
         }
-        const unsigned visible = stock < 6U ? stock : 6U;
+        const unsigned visible = stock < 2U ? stock : 2U;
         for (unsigned sack = 0U; sack < visible; sack++) {
-            draw_recovery_sack(renderer, area.x + 5 + (int)(sack % 3U) * 8, area.y + area.height - 2 - (int)(sack / 3U) * 6);
+            draw_recovery_sack(renderer, center + (sack == 0U ? -8 : 8), area.y + 8);
         }
+        if (chute->carrying_sack) {
+            const int fall_ms = open ? chute->elapsed_ms - (int)BUILDING_CLOCK_RECOVERY_CHUTE_MS / 2 : 0;
+            const int fall_duration = (int)BUILDING_CLOCK_RECOVERY_CHUTE_MS / 2;
+            const int y = area.y + 8 + (bottom - area.y - 8) * fall_ms * fall_ms / (fall_duration * fall_duration);
+            draw_recovery_sack(renderer, center, y);
+        }
+        fill_rect(renderer, center - 5, bottom, 10, 2, COLOR_STEEL);
+        fill_rect(renderer, center - 3, bottom, 6, 1, COLOR_BACKGROUND);
     }
 }
 

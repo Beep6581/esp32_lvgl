@@ -686,8 +686,17 @@ typedef struct {
 } building_clock_temp_structure_t;
 
 typedef struct {
-    uint16_t quantity[BUILDING_CLOCK_MATERIAL_KIND_COUNT];
+    /* Reclaimed material accumulates across continuous operation, not minutes. */
+    uint32_t quantity[BUILDING_CLOCK_MATERIAL_KIND_COUNT];
 } building_clock_material_inventory_t;
+
+typedef struct {
+    uint16_t elapsed_ms;
+    uint16_t waiting_ms;
+    bool carrying_sack;
+    /* Immutable reach assessment, populated once from the generated routes. */
+    bool trolley_accessible;
+} building_clock_recovery_chute_t;
 
 typedef enum {
     BUILDING_CLOCK_LOAD_UNUSED = 0,
@@ -1052,8 +1061,10 @@ typedef struct {
 
     building_clock_material_inventory_t depot_inventory[BUILDING_CLOCK_MAX_MATERIAL_DEPOTS];
     building_clock_material_inventory_t staging_inventory[BUILDING_CLOCK_MAX_STAGING_AREAS];
-    /* Bagged rubble at real service bays, awaiting trolley recovery. */
+    /* Bagged rubble awaits a trolley or the bay's gravity recovery outlet.
+     * A sack in a chute is owned there, not also counted in bay stock. */
     uint16_t recovery_sacks[BUILDING_CLOCK_MAX_DEBRIS_BAYS];
+    building_clock_recovery_chute_t recovery_chutes[BUILDING_CLOCK_MAX_DEBRIS_BAYS];
     uint8_t used_load_slot_count;
     building_clock_load_t loads[BUILDING_CLOCK_MAX_LOADS];
     uint8_t used_debris_slot_count;

@@ -71,6 +71,7 @@ static void update_carried_load_positions(building_clock_simulation_t* simulatio
 static bool choose_crane_delivery(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id, uint8_t job_id);
 static bool begin_crane_action(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id);
 static void advance_cranes(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms);
+static bool bay_has_cart_access(const building_clock_world_t* world, uint8_t bay);
 
 static void park_worker_cart(building_clock_simulation_t* simulation, uint8_t worker_id) {
     for (uint8_t id = 0U; id < simulation->state.cart_count; id++) {
@@ -88,7 +89,7 @@ static bool simple_job_kind_supported(building_clock_job_kind_t kind) {
 
 static bool world_is_usable(const building_clock_world_t* world) {
     if (world == NULL || world->navigation.node_count == 0U || world->navigation.node_count > BUILDING_CLOCK_MAX_NAV_NODES || world->navigation.edge_count > BUILDING_CLOCK_MAX_NAV_EDGES ||
-        world->worker_spawn_count == 0U || world->worker_spawn_count > BUILDING_CLOCK_MAX_WORKER_SPAWNS) {
+        world->worker_spawn_count == 0U || world->worker_spawn_count > BUILDING_CLOCK_MAX_WORKER_SPAWNS || world->debris_bay_count > BUILDING_CLOCK_MAX_DEBRIS_BAYS) {
         return false;
     }
     for (uint8_t spawn = 0U; spawn < world->worker_spawn_count; spawn++) {
@@ -193,6 +194,9 @@ building_clock_simulation_status_t building_clock_simulation_init(building_clock
     }
 
     memset(simulation, 0, sizeof(*simulation));
+    for (uint8_t bay = 0U; bay < world->debris_bay_count; bay++) {
+        simulation->state.recovery_chutes[bay].trolley_accessible = bay_has_cart_access(world, bay);
+    }
     building_clock_navigation_runtime_init(&simulation->navigation);
     building_clock_random_init(&simulation->worker_random, world->replay.worker_behavior_seed);
     building_clock_random_init(&simulation->transition_random, world->replay.construction_scheduling_seed);
@@ -463,6 +467,65 @@ static bool same_platform(const building_clock_world_t* world, building_clock_po
     return false;
 }
 
+static bool bay_has_cart_access(const building_clock_world_t* world, uint8_t bay) {
+    if (world->debris_bays[bay].access_node_id >= world->navigation.node_count) {
+        return false;
+    }
+    building_clock_point_t service = world->navigation.nodes[world->debris_bays[bay].access_node_id].position;
+    service.x = building_clock_rect_center(world->debris_bays[bay].area).x;
+    for (uint8_t id = 0U; id < world->cart_route_count; id++) {
+        const building_clock_cart_route_t* route = &world->cart_routes[id];
+        if (route->stop_count >= 2U && service.x >= route->stops[0].position.x && service.x <= route->stops[route->stop_count - 1U].position.x &&
+            same_platform(world, route->stops[0].position, service)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* A gravity gate inside each below-platform bay feeds the recovery collection
+ * hopper at its base. Only delivered sacks enter: no loose rubble disappears.
+ * Trolleys get first refusal; unserved bays and old/overflow stock self-drain.
+ * This equipment never claims a worker, graph edge or construction load slot. */
+static void advance_recovery_chutes(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms) {
+    if (world->depot_count == 0U) {
+        return;
+    }
+    for (uint8_t bay = 0U; bay < world->debris_bay_count; bay++) {
+        building_clock_recovery_chute_t* chute = &simulation->state.recovery_chutes[bay];
+        uint16_t* stock = &simulation->state.recovery_sacks[bay];
+        uint32_t* recovered = &simulation->state.depot_inventory[0].quantity[BUILDING_CLOCK_MATERIAL_LOOSE_MASONRY];
+        if (chute->carrying_sack) {
+            const uint32_t progress = chute->elapsed_ms + elapsed_ms;
+            chute->elapsed_ms = (uint16_t)(progress < BUILDING_CLOCK_RECOVERY_CHUTE_MS ? progress : BUILDING_CLOCK_RECOVERY_CHUTE_MS);
+            if (chute->elapsed_ms == BUILDING_CLOCK_RECOVERY_CHUTE_MS && *recovered < UINT32_MAX) {
+                (*recovered)++;
+                simulation->metrics.rubble_sacks_recovered++;
+                simulation->metrics.chute_sacks_recovered++;
+                chute->carrying_sack = false;
+                chute->elapsed_ms = 0U;
+            }
+            continue;
+        }
+        if (*stock == 0U) {
+            chute->waiting_ms = 0U;
+            continue;
+        }
+        const uint32_t waiting = chute->waiting_ms + elapsed_ms;
+        chute->waiting_ms = (uint16_t)(waiting < BUILDING_CLOCK_RECOVERY_TROLLEY_GRACE_MS ? waiting : BUILDING_CLOCK_RECOVERY_TROLLEY_GRACE_MS);
+        bool trolley_collecting = false;
+        for (uint8_t cart = 0U; cart < simulation->state.cart_count; cart++) {
+            const building_clock_cart_t* c = &simulation->state.carts[cart];
+            trolley_collecting |= c->operator_worker_id != BUILDING_CLOCK_INVALID_ID && c->pickup_bay_id == bay;
+        }
+        if (*recovered < UINT32_MAX && !trolley_collecting && (!chute->trolley_accessible || *stock > 2U * CART_SACK_CAPACITY || chute->waiting_ms == BUILDING_CLOCK_RECOVERY_TROLLEY_GRACE_MS)) {
+            (*stock)--;
+            chute->carrying_sack = true;
+            chute->elapsed_ms = 0U;
+        }
+    }
+}
+
 /* Recovery uses real service bays and a real flat trolley route. The depot-side
  * endpoint is the route's recovery chute. No cargo is invented for animation. */
 static bool choose_cart_task(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id) {
@@ -558,10 +621,11 @@ static bool advance_platform_activity(building_clock_simulation_t* simulation, c
             cart->status = BUILDING_CLOCK_CART_LOADING;
         } else {
             if (cart->rubble_sacks > 0U) {
-                cart->rubble_sacks--;
-                if (simulation->state.depot_inventory[0].quantity[BUILDING_CLOCK_MATERIAL_LOOSE_MASONRY] < UINT16_MAX) {
-                    simulation->state.depot_inventory[0].quantity[BUILDING_CLOCK_MATERIAL_LOOSE_MASONRY]++;
+                if (simulation->state.depot_inventory[0].quantity[BUILDING_CLOCK_MATERIAL_LOOSE_MASONRY] == UINT32_MAX) {
+                    return true; /* Backpressure: retain real cargo, never discard it. */
                 }
+                cart->rubble_sacks--;
+                simulation->state.depot_inventory[0].quantity[BUILDING_CLOCK_MATERIAL_LOOSE_MASONRY]++;
                 simulation->metrics.rubble_sacks_recovered++;
             }
             if (cart->rubble_sacks == 0U) {
@@ -1715,6 +1779,12 @@ static void complete_current_job(building_clock_simulation_t* simulation, const 
 static uint32_t advance_action(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id, uint32_t available_ms) {
     building_clock_worker_t* worker = &simulation->state.workers[worker_id];
     building_clock_job_t* job = &simulation->state.jobs[worker->current_job_id];
+    if (job->kind == BUILDING_CLOCK_JOB_CLEAR_DEBRIS && job->source_action_complete) {
+        const building_clock_debris_t* debris = &simulation->state.debris[job->subject.object_id];
+        if (debris->debris_bay_id < world->debris_bay_count && simulation->state.recovery_sacks[debris->debris_bay_id] == UINT16_MAX) {
+            return available_ms; /* The worker keeps the sack until the bay has room. */
+        }
+    }
     if (job->kind == BUILDING_CLOCK_JOB_OPERATE_CRANE) {
         /* The first action prepares the sling; subsequent updates operate the
          * equipment, whose movement advances once per simulation quantum. */
@@ -4296,6 +4366,7 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
             advance_worker(simulation, world, worker_id, quantum_ms);
         }
         advance_cranes(simulation, world, quantum_ms);
+        advance_recovery_chutes(simulation, world, quantum_ms);
         update_optional_rope_tenders(simulation, world);
         update_platform_passing(simulation, world);
         building_clock_animals_step(simulation, world, quantum_ms);
