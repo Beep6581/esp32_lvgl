@@ -1,8 +1,26 @@
 # Building Clock host viewer
 
-This SDL2/libpng program renders the same generated worlds and headless
-simulation used by firmware. It is a semantic design/debug viewer, not the
-ESP32 renderer.
+This SDL2/libpng program runs the same generated worlds, headless simulation
+and RGB565 software renderer used by firmware. SDL supplies the window,
+nearest-neighbor scaling, input and image export, not a second artwork backend.
+
+Artwork lives in `../building_clock_art.inc`; `../building_clock_render.c`
+composes the scene and `../building_clock_raster.c` implements clipped integer
+RGB565 primitives. Desktop pose fixtures include the same private artwork to
+exercise individual animations. No artwork/animation logic is duplicated.
+The existing 5x7 font is now a shared asset under `components/pixel_font`.
+
+`building_clock_render_tests` checks 2401 line directions against SDL's software
+rasterizer, clipping/stride guards and 500 deterministic read-only scene frames.
+It also compares legacy/new BMP captures after RGB565 conversion:
+
+```sh
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_render_tests before.bmp after.bmp
+```
+
+Firmware integration and hardware metrics are documented in
+`docs/building_clock_visual_overhaul.md`. Choose Application -> Clock - Builders
+in ESP-IDF menuconfig. Linux controls and screenshot behavior remain unchanged.
 
 The default view is uncluttered. Workers have hard hats, colored overalls and
 discrete walk/climb/tool animations; TAB restores seed, timing and lifecycle

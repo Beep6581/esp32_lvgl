@@ -57,8 +57,8 @@ int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         return 1;
     }
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 32, SDL_PIXELFORMAT_ARGB8888);
-    SDL_Renderer* renderer = surface == NULL ? NULL : SDL_CreateSoftwareRenderer(surface);
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
+    building_clock_surface_t* renderer = surface == NULL ? NULL : building_clock_sdl_surface_create(surface);
     if (renderer == NULL) {
         SDL_FreeSurface(surface);
         SDL_Quit();
@@ -76,16 +76,16 @@ int main(int argc, char** argv) {
                     scene.state.falling_sections[id].elapsed_ms = (frame * 37U) % 801U;
                 }
                 set_color(renderer, COLOR_BACKGROUND);
-                (void)SDL_RenderClear(renderer);
+                (void)building_clock_draw_clear(renderer);
                 draw_falling_and_debris(renderer, &scene, false);
-                SDL_RenderPresent(renderer);
+                building_clock_sdl_surface_present(renderer);
             }
             const double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
             printf("%s repeat=%u frames=%u sections=%u us/frame=%.3f\n", mode == 0U ? "falling" : "debris", repeat, frames,
                    mode == 0U ? BUILDING_CLOCK_MAX_FALLING_SECTIONS : BUILDING_CLOCK_MAX_DEBRIS_PIECES, seconds * 1e6 / frames);
         }
     }
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(surface);
     SDL_Quit();
     return 0;

@@ -1,8 +1,8 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed on `buildclock`, 2026-12-02, with an uncommitted minute-ahead clock
-change following complete-recovery checkpoint `a5f378b`.
+Reviewed on `buildclock`, 2026-12-03, with an uncommitted shared-renderer and
+firmware integration change following scheduling checkpoint `31e3a3b`.
 
 ## Current implementation and ChatGPT handoff
 
@@ -41,7 +41,10 @@ Requirements expressed as future goals are not claims of implemented behavior.
 - The current `idf.py build` succeeds with a repository-local component cache;
   installed dependencies and hardware configuration were not changed. Nothing
   was flashed.
-  Building Clock application-mode wiring and the ESP32 renderer remain deferred.
+  Building Clock now has a separate firmware app mode and a shared RGB565
+  renderer. The device was flashed and runs at about 20 submission FPS in an
+  initial serial smoke test; the user confirmed the on-device artwork looks
+  good. Extended transition profiling remains pending. Other modes remain available.
   A portable UTC/local-calendar controller now supplies minute-ahead forecasts,
   route-derived advance evacuation and boundary-only retargeting. The viewer's
   continuous mode uses it; --live-clock samples host time/zone, --clock-start
@@ -54,7 +57,7 @@ Requirements expressed as future goals are not claims of implemented behavior.
   own task; do not treat older diagnostic recommendations as an active request.
 - The independent cat-and-mouse story, selected C4-D grey/purple cat, original
   lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
-  All 20 core tests, seventeen viewer tests and the 32-root animal regression pass. See the
+  All 20 core tests, eighteen viewer tests and the 32-root animal regression pass. See the
   visual report for the ladder-clearance correction and verification limits.
   Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
   actual release timing follows the shared animation constants.
@@ -74,10 +77,10 @@ Requirements expressed as future goals are not claims of implemented behavior.
   temporary edges or machinery. A target/plan change invalidates it. Failed
   assessments still use the normal temporary-access lifecycle. Two booleans
   occupy existing per-digit padding; context/state/snapshot sizes are unchanged.
-- The current core suite is 20 tests; viewer suite is 17. The optimized-build
+- The current core suite is 20 tests; viewer suite is 18. The optimized-build
   transition-statistics test now compares fields instead of struct padding.
   Simulation replay still compares complete contexts. Firmware build passes;
-  no Builders renderer/hardware runtime is implied. Calendar/clock behavior is
+  hardware startup/short-run metrics are recorded, not full qualification. Calendar/clock behavior is
   now host-tested through the same portable controller intended for firmware.
 
 Minute-ahead timing results and the deliberately exposed tradeoffs are in the
@@ -203,7 +206,7 @@ The intended project-owned modules are conceptually:
 - navigation graph construction;
 - building-clock simulation;
 - a renderer-neutral scene snapshot; and
-- a future presentation adapter.
+- a portable RGB565 renderer and separate desktop/firmware presentation adapters.
 
 These are specific parts of the building clock, not a generic game framework.
 
@@ -1284,10 +1287,25 @@ fragments from that initial condition and semantic elapsed time. They do not
 participate in material/debris accounting, reservations or job scheduling.
 
 The snapshot does not contain pixels, draw callbacks, sprite formats, tile
-indices, framebuffer pointers, or dirty regions. A later presentation layer may
-interpret the same snapshot using whichever rendering design is selected. The
-SDL2 host viewer under `components/building_clock/host` is the first such
-consumer and deliberately does not establish the firmware rendering design.
+indices, framebuffer pointers, or dirty regions. The shared software renderer
+now interprets this snapshot into caller-owned RGB565 pixels on both Linux and
+ESP32. Artwork, animation calculations, font and layering are shared; SDL only
+provides desktop presentation/export/controls. The firmware app adapter owns
+tasks, system-time input and safe presentation, not gameplay or artwork.
+
+The initial firmware renderer redraws the entire reusable back buffer. No
+dirty-region optimization, extra full-screen image, antialiasing, alpha
+blending, per-brick allocation or hardware-specific simulation state is added.
+Simulation uses its existing 50 ms cadence in a separate task, retains elapsed
+backlog and never waits on LCD presentation. Snapshot extraction holds a mutex
+only for the coherent copy, not drawing or frame-completion waits.
+
+The immutable world and render snapshot occupy 19280 B in a startup PSRAM
+allocation. Mutable simulation and ISR/task bookkeeping stay internal. Two
+8192 B task stacks are separate from this storage. The existing display driver
+still owns both RGB565 framebuffers and both unchanged 40-line bounce buffers.
+See the visual report for the memory review, instrumentation and hardware
+verification limitations.
 
 ## 20. Update model and time discontinuities
 
@@ -1409,11 +1427,11 @@ choreography.
 
 ## 23. Implementation sequence
 
-Steps 1-13 below are implemented and exercised on the host, with subsequent
-visual/throughput refinements. Steps 14-15 remain deferred; the SDL viewer does
-not constitute the ESP32 rendering implementation. The UTC/calendar and advance
-scheduler now exist; full machinery coverage, final minute choreography and
-firmware time-source/application wiring are not implied complete by this sequence.
+Steps 1-14 and the initial renderer in step 15 are implemented, with subsequent
+visual/throughput refinements. Hardware profiling/acceptance in step 15 remains
+pending. The UTC/calendar and advance scheduler are wired to existing system
+time in firmware; acquiring that time over network/RTC, full machinery coverage
+and final minute choreography are not implied complete by this sequence.
 
 1. Define the fixed-capacity semantic world and simulation data structures.
 2. Implement deterministic seed streams and boot/debug seed selection.

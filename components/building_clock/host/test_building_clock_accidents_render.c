@@ -9,22 +9,22 @@
 
 static viewer_t viewer;
 
-static unsigned count_color(SDL_Surface* canvas, SDL_Color color) {
+static unsigned count_color(SDL_Surface* canvas, building_clock_draw_color_t color) {
     unsigned count = 0U;
     const uint32_t pixel = SDL_MapRGBA(canvas->format, color.r, color.g, color.b, color.a);
     for (int y = 0; y < canvas->h; y++) {
-        const uint32_t* row = (const uint32_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
+        const uint16_t* row = (const uint16_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
         for (int x = 0; x < canvas->w; x++)
             count += row[x] == pixel ? 1U : 0U;
     }
     return count;
 }
 
-static void sequence(SDL_Renderer* renderer, SDL_Surface* canvas, building_clock_afterlife_t fate) {
+static void sequence(building_clock_surface_t* renderer, SDL_Surface* canvas, building_clock_afterlife_t fate) {
     viewer = (viewer_t){.root_seed = DEFAULT_SEED, .generator_version = BUILDING_CLOCK_GENERATOR_VERSION, .scenario = SCENARIO_ACCIDENT, .afterlife = fate, .no_accidents = true};
     assert(reset_viewer(&viewer, true));
     unsigned maximum_splash = 0U, maximum_departure = 0U, falling_frames = 0U;
-    const SDL_Color red = {229, 36, 51, 255}, white = {255, 253, 240, 255};
+    const building_clock_draw_color_t red = {229, 36, 51, 255}, white = {255, 253, 240, 255};
     for (unsigned frame = 0U; frame < 520U; frame++) {
         const building_clock_simulation_t before = viewer.simulation;
         render_scene(renderer, &viewer);
@@ -55,21 +55,21 @@ static void sequence(SDL_Renderer* renderer, SDL_Surface* canvas, building_clock
            maximum_splash, maximum_departure);
 }
 
-static void benchmark(SDL_Renderer* renderer) {
+static void benchmark(building_clock_surface_t* renderer) {
     for (unsigned phase = 0U; phase < 3U; phase++) {
         viewer.scene.state.accident.phase = phase == 0U ? BUILDING_CLOCK_ACCIDENT_IDLE : BUILDING_CLOCK_ACCIDENT_AFTERMATH;
         viewer.scene.state.accident.elapsed_ms = viewer.scene.state.accident.impact_ms + (phase == 1U ? 350U : 2000U);
         const clock_t start = clock();
         for (unsigned frame = 0U; frame < 5000U; frame++) {
             draw_accident(renderer, &viewer.scene);
-            SDL_RenderPresent(renderer);
+            building_clock_sdl_surface_present(renderer);
         }
         printf("SDL accident drawing phase=%u: %.3f us/frame including software present (host only)\n", phase, (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 5000.0);
     }
 }
 
 /* Solid wing silhouettes: feathers only shape the outside edge, never holes. */
-static void draw_full_angel_wings(SDL_Renderer* renderer, unsigned study, unsigned frame, int x, int y, SDL_Color white) {
+static void draw_full_angel_wings(building_clock_surface_t* renderer, unsigned study, unsigned frame, int x, int y, building_clock_draw_color_t white) {
     static const struct {
         unsigned width;
         int top[14];
@@ -94,7 +94,7 @@ static void draw_full_angel_wings(SDL_Renderer* renderer, unsigned study, unsign
             const int bottom = y - 11 + wings[study].bottom[column] + shift;
             fill_rect(renderer, x + side * (column + 3), top, 1, bottom - top + 1, white);
             if (study == 6U && column >= 4 && column < width - 2) {
-                const SDL_Color feather = {195, 206, 225, 255};
+                const building_clock_draw_color_t feather = {195, 206, 225, 255};
                 fill_rect(renderer, x + side * (column + 3), bottom - 3, 1, 1, feather);
                 if (column < 9)
                     fill_rect(renderer, x + side * (column + 3), bottom - 6, 1, 1, feather);
@@ -104,7 +104,7 @@ static void draw_full_angel_wings(SDL_Renderer* renderer, unsigned study, unsign
 }
 
 /* Column A calls the game drawing; design 8 preserves selected C's dove wings. */
-static void draw_angel_study(SDL_Renderer* renderer, unsigned design, unsigned appearance, uint32_t age, int x, int y) {
+static void draw_angel_study(building_clock_surface_t* renderer, unsigned design, unsigned appearance, uint32_t age, int x, int y) {
     if (design == 0U) {
         building_clock_scene_snapshot_t scene = {0};
         scene.state.accident = (building_clock_accident_t){.phase = BUILDING_CLOCK_ACCIDENT_AFTERMATH, .elapsed_ms = age, .impact = {240, 240}, .heaven = true, .appearance = (uint8_t)appearance};
@@ -114,7 +114,7 @@ static void draw_angel_study(SDL_Renderer* renderer, unsigned design, unsigned a
         draw_accident(renderer, &scene);
         return;
     }
-    const SDL_Color white = {255, 253, 240, 255};
+    const building_clock_draw_color_t white = {255, 253, 240, 255};
     const unsigned frame = age / 120U % 6U;
     static const int flap[6] = {-10, -6, 0, 5, 0, -6};
     if (design >= 7U) {
@@ -156,21 +156,21 @@ static void draw_angel_study(SDL_Renderer* renderer, unsigned design, unsigned a
     draw_limb(renderer, x + 2, y - 10, x + 6, y - 7 + (int)frame % 2, white);
 }
 
-static void check_selected_angel(SDL_Renderer* renderer, SDL_Surface* canvas) {
+static void check_selected_angel(building_clock_surface_t* renderer, SDL_Surface* canvas) {
     uint32_t reference[40][40];
     for (unsigned appearance = 0U; appearance < 2U; appearance++) {
         for (unsigned frame = 0U; frame < 6U; frame++) {
             const uint32_t age = 900U + frame * 120U;
             set_color(renderer, COLOR_BACKGROUND);
-            (void)SDL_RenderClear(renderer);
+            (void)building_clock_draw_clear(renderer);
             draw_angel_study(renderer, 8U, 0U, age, 240, 240);
-            SDL_RenderPresent(renderer);
+            building_clock_sdl_surface_present(renderer);
             for (unsigned row = 0U; row < 40U; row++)
                 memcpy(reference[row], (const uint8_t*)canvas->pixels + (210U + row) * (unsigned)canvas->pitch + 220U * sizeof(uint32_t), sizeof(reference[row]));
             set_color(renderer, COLOR_BACKGROUND);
-            (void)SDL_RenderClear(renderer);
+            (void)building_clock_draw_clear(renderer);
             draw_angel_study(renderer, 0U, appearance, age, 240, 240);
-            SDL_RenderPresent(renderer);
+            building_clock_sdl_surface_present(renderer);
             for (unsigned row = 0U; row < 40U; row++)
                 assert(memcmp(reference[row], (const uint8_t*)canvas->pixels + (210U + row) * (unsigned)canvas->pitch + 220U * sizeof(uint32_t), sizeof(reference[row])) == 0);
         }
@@ -184,14 +184,14 @@ static void save_angel_sheets(const char* directory, bool feather_variants, bool
     static const char* full_labels[] = {"A CURRENT", "B SOFT FAN", "C DOVE", "D ROUNDED", "E LONG FEATHERS", "F UPLIFTED", "G SMALL WINGS", "H LAYERED"};
     static const int bob[6] = {0, -1, -2, -1, 0, 1};
     const unsigned columns = full_wings ? 8U : 4U;
-    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, (int)columns * 200, 220, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, (int)columns * 200, 220, 16, SDL_PIXELFORMAT_RGB565);
     assert(sheet != NULL);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(sheet);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(sheet);
     assert(renderer != NULL);
     for (unsigned frame = 0U; frame < 72U; frame++) {
         const uint32_t age = 900U + frame * 50U;
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_text(renderer, 10, 10, 1, COLOR_WORKER,
                   full_wings         ? "ANGELS / A IS CURRENT / SEVEN FULL-WING STUDIES / SAME BODY / PREVIEW ONLY"
                   : feather_variants ? "ANGELS / B REFERENCE + THREE VARIANTS / PREVIEW ONLY"
@@ -205,17 +205,17 @@ static void save_angel_sheets(const char* directory, bool feather_variants, bool
             draw_text(renderer, left + 10, top, 1, COLOR_WORKER, "HARD HAT");
             const int offset = bob[age / 120U % 6U];
             draw_angel_study(renderer, design, 0U, age, left + 30, top + 65 + offset);
-            (void)SDL_RenderSetScale(renderer, 4.0f, 4.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 4.0f, 4.0f);
             draw_angel_study(renderer, design, 0U, age, (left + 128) / 4, (top + 116) / 4 + offset);
-            (void)SDL_RenderSetScale(renderer, 1.0f, 1.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
         }
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         char path[512];
         const int length = snprintf(path, sizeof(path), "%s/angel_%02u.png", directory, frame);
         assert(length > 0 && (size_t)length < sizeof(path));
         assert(save_png(sheet, path));
     }
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(sheet);
     printf("Angel contact sheet: 72 frames at 50 ms in %s; game art unchanged\n", directory);
 }
@@ -260,7 +260,7 @@ static unsigned demon_tail_points(unsigned style, uint32_t age, building_clock_p
     return count;
 }
 
-static void draw_demon_tail_study(SDL_Renderer* renderer, unsigned style, uint32_t age, int x, int y, SDL_Color red) {
+static void draw_demon_tail_study(building_clock_surface_t* renderer, unsigned style, uint32_t age, int x, int y, building_clock_draw_color_t red) {
     building_clock_point_t points[6];
     const unsigned count = demon_tail_points(style, age, points);
     const int root_x = x - 3, root_y = y - 6;
@@ -278,7 +278,7 @@ static void draw_demon_tail_study(SDL_Renderer* renderer, unsigned style, uint32
 }
 
 /* Demon studies stay in the host review tool, never in simulation state. */
-static void draw_demon_study(SDL_Renderer* renderer, unsigned design, uint32_t age, int x, int y, unsigned tail_style) {
+static void draw_demon_study(building_clock_surface_t* renderer, unsigned design, uint32_t age, int x, int y, unsigned tail_style) {
     if (design == 0U) {
         building_clock_scene_snapshot_t scene = {0};
         scene.state.accident = (building_clock_accident_t){.phase = BUILDING_CLOCK_ACCIDENT_AFTERMATH, .elapsed_ms = age, .impact = {240, 100}};
@@ -288,10 +288,10 @@ static void draw_demon_study(SDL_Renderer* renderer, unsigned design, uint32_t a
         draw_accident(renderer, &scene);
         return;
     }
-    const SDL_Color red = {229, 36, 51, 255};
-    const SDL_Color shade = design == 4U ? red : (SDL_Color){139, 29, 49, 255};
-    const SDL_Color horn = design == 4U ? red : (SDL_Color){244, 213, 157, 255};
-    const SDL_Color eye = design == 4U ? COLOR_BACKGROUND : (SDL_Color){248, 231, 111, 255};
+    const building_clock_draw_color_t red = {229, 36, 51, 255};
+    const building_clock_draw_color_t shade = design == 4U ? red : (building_clock_draw_color_t){139, 29, 49, 255};
+    const building_clock_draw_color_t horn = design == 4U ? red : (building_clock_draw_color_t){244, 213, 157, 255};
+    const building_clock_draw_color_t eye = design == 4U ? COLOR_BACKGROUND : (building_clock_draw_color_t){248, 231, 111, 255};
     const unsigned frame = age / 120U % 6U;
     static const int kick[6] = {-2, -1, 1, 2, 1, -1};
     const int swing = kick[frame];
@@ -299,7 +299,7 @@ static void draw_demon_study(SDL_Renderer* renderer, unsigned design, uint32_t a
     if (design >= 5U && design <= 9U) {
         static const int flap[6] = {-6, -3, 1, 4, 1, -3};
         const int reach = design == 7U ? 9 : design == 8U ? 16 : design == 6U ? 12 : 14;
-        const SDL_Color membrane = design == 6U ? (SDL_Color){189, 47, 71, 255} : design == 9U ? red : shade;
+        const building_clock_draw_color_t membrane = design == 6U ? (building_clock_draw_color_t){189, 47, 71, 255} : design == 9U ? red : shade;
         for (int side = -1; side <= 1; side += 2) {
             for (int span = 3; span <= reach; span++) {
                 const int top = y - 11 + flap[frame] * span / reach - (design == 6U ? span * (reach - span) / 18 : span / 3);
@@ -380,15 +380,15 @@ static void save_demon_sheets(const char* directory, bool imp_variants, bool tai
     static const char* tail_labels[] = {"B2 REFERENCE", "T1 GENTLE HOOK", "T2 LIFTING HOOK", "T3 LOW SWISH", "T4 CURL", "T5 LONG SWEEP", "T6 ARROW", "T7 FLEXIBLE"};
     static const int bob[6] = {0, 1, 2, 1, 0, -1};
     const unsigned columns = imp_variants || tail_variants ? 8U : 4U;
-    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, (int)columns * 200, 220, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, (int)columns * 200, 220, 16, SDL_PIXELFORMAT_RGB565);
     assert(sheet != NULL);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(sheet);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(sheet);
     assert(renderer != NULL);
     for (unsigned frame = 0U; frame < 72U; frame++) {
         const uint32_t age = 900U + frame * 50U;
         const int offset = bob[age / 120U % 6U];
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_text(renderer, 10, 10, 1, COLOR_WORKER,
                   tail_variants  ? "B2 DEMON / TAIL ONLY / REFERENCE + SEVEN FIXED-LENGTH STUDIES / PREVIEW ONLY"
                   : imp_variants ? "DEMONS / B REFERENCE + SEVEN VARIANTS / PREVIEW ONLY"
@@ -400,35 +400,35 @@ static void save_demon_sheets(const char* directory, bool imp_variants, bool tai
             draw_text(renderer, left + 10, 36, 1, COLOR_WORKER, tail_variants ? tail_labels[column] : imp_variants ? imp_labels[column] : labels[column]);
             draw_text(renderer, left + 10, 52, 1, COLOR_BOOTS, "NATIVE       EXACT 4X");
             draw_demon_study(renderer, design, age, left + 30, 136 + offset, tail_style);
-            (void)SDL_RenderSetScale(renderer, 4.0f, 4.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 4.0f, 4.0f);
             draw_demon_study(renderer, design, age, (left + 128) / 4, 46 + offset, tail_style);
-            (void)SDL_RenderSetScale(renderer, 1.0f, 1.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
         }
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         char path[512];
         const int length = snprintf(path, sizeof(path), "%s/demon_%02u.png", directory, frame);
         assert(length > 0 && (size_t)length < sizeof(path));
         assert(save_png(sheet, path));
     }
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(sheet);
     printf("Demon contact sheet: 72 frames at 50 ms in %s; game art unchanged\n", directory);
 }
 
-static void check_selected_demon(SDL_Renderer* renderer, SDL_Surface* canvas) {
+static void check_selected_demon(building_clock_surface_t* renderer, SDL_Surface* canvas) {
     uint32_t reference[40][40];
     for (unsigned frame = 0U; frame < 12U; frame++) {
         const uint32_t age = 900U + frame * 60U;
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_demon_study(renderer, 5U, age, 240, 240, 1U);
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         for (unsigned row = 0U; row < 40U; row++)
             memcpy(reference[row], (const uint8_t*)canvas->pixels + (210U + row) * (unsigned)canvas->pitch + 220U * sizeof(uint32_t), sizeof(reference[row]));
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_demon_study(renderer, 0U, age, 240, 240, 0U);
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         for (unsigned row = 0U; row < 40U; row++)
             assert(memcmp(reference[row], (const uint8_t*)canvas->pixels + (210U + row) * (unsigned)canvas->pitch + 220U * sizeof(uint32_t), sizeof(reference[row])) == 0);
     }
@@ -447,16 +447,16 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 0;
     }
-    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
     assert(canvas != NULL);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(canvas);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(canvas);
     assert(renderer != NULL);
     check_selected_angel(renderer, canvas);
     check_selected_demon(renderer, canvas);
     sequence(renderer, canvas, BUILDING_CLOCK_AFTERLIFE_HEAVEN);
     sequence(renderer, canvas, BUILDING_CLOCK_AFTERLIFE_HELL);
     benchmark(renderer);
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(canvas);
     SDL_Quit();
     return 0;

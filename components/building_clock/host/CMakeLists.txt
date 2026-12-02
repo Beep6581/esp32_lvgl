@@ -10,8 +10,10 @@ set(BUILDING_CLOCK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 add_executable(
     building_clock_viewer
     "building_clock_viewer.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_render.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_raster.c"
     "${BUILDING_CLOCK_DIR}/building_clock_clock.c"
-    "../../display/fonts/glcdfont_5x7.c"
+    "../../pixel_font/glcdfont_5x7.c"
     "${BUILDING_CLOCK_DIR}/building_clock_complete_validation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_geometry.c"
     "${BUILDING_CLOCK_DIR}/building_clock_generator.c"
@@ -31,7 +33,7 @@ target_include_directories(
     building_clock_viewer
     PRIVATE
         "${BUILDING_CLOCK_DIR}/include"
-        "../../display/include"
+        "../../pixel_font/include"
 )
 
 target_compile_features(building_clock_viewer PRIVATE c_std_11)
@@ -64,9 +66,12 @@ set_tests_properties(building_clock_animal_story PROPERTIES ENVIRONMENT "SDL_VID
 # Diagnostic draw-only benchmark; normal viewer builds do not need this target.
 add_executable(building_clock_render_benchmark EXCLUDE_FROM_ALL
     "benchmark_building_clock_render.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_render.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_raster.c"
+    "../../pixel_font/glcdfont_5x7.c"
     "${BUILDING_CLOCK_DIR}/building_clock_geometry.c"
 )
-target_include_directories(building_clock_render_benchmark PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_include_directories(building_clock_render_benchmark PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
 target_compile_features(building_clock_render_benchmark PRIVATE c_std_11)
 target_compile_options(building_clock_render_benchmark PRIVATE -O2 -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
 target_link_options(building_clock_render_benchmark PRIVATE -Wl,--gc-sections)
@@ -76,8 +81,15 @@ target_link_libraries(building_clock_render_benchmark PRIVATE PkgConfig::SDL2 Pk
 # simulation sources so there is no separate host-only behavior implementation.
 get_target_property(VIEWER_SOURCES building_clock_viewer SOURCES)
 list(REMOVE_ITEM VIEWER_SOURCES "building_clock_viewer.c")
+add_executable(building_clock_render_tests "test_building_clock_render.c" ${VIEWER_SOURCES})
+target_include_directories(building_clock_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
+target_compile_features(building_clock_render_tests PRIVATE c_std_11)
+target_compile_options(building_clock_render_tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(building_clock_render_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
+add_test(NAME building_clock_rgb565_render COMMAND building_clock_render_tests)
+set_tests_properties(building_clock_rgb565_render PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 add_executable(building_clock_break_animation_tests "test_building_clock_break_animation.c" ${VIEWER_SOURCES})
-target_include_directories(building_clock_break_animation_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_include_directories(building_clock_break_animation_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
 target_compile_features(building_clock_break_animation_tests PRIVATE c_std_11)
 target_compile_options(building_clock_break_animation_tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(building_clock_break_animation_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
@@ -85,7 +97,7 @@ add_test(NAME building_clock_break_animation COMMAND building_clock_break_animat
 set_tests_properties(building_clock_break_animation PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(building_clock_accident_render_tests "test_building_clock_accidents_render.c" ${VIEWER_SOURCES})
-target_include_directories(building_clock_accident_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_include_directories(building_clock_accident_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
 target_compile_features(building_clock_accident_render_tests PRIVATE c_std_11)
 target_compile_options(building_clock_accident_render_tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(building_clock_accident_render_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
@@ -93,7 +105,7 @@ add_test(NAME building_clock_accident_render COMMAND building_clock_accident_ren
 set_tests_properties(building_clock_accident_render PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(building_clock_animal_render_tests "test_building_clock_animals_render.c" ${VIEWER_SOURCES})
-target_include_directories(building_clock_animal_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_include_directories(building_clock_animal_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
 target_compile_features(building_clock_animal_render_tests PRIVATE c_std_11)
 target_compile_options(building_clock_animal_render_tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(building_clock_animal_render_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
@@ -109,7 +121,7 @@ add_test(NAME building_clock_mouse_contact_sheet COMMAND building_clock_animal_r
 set_tests_properties(building_clock_mouse_contact_sheet PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(building_clock_living_trace EXCLUDE_FROM_ALL "trace_building_clock_living.c" ${VIEWER_SOURCES})
-target_include_directories(building_clock_living_trace PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../display/include")
+target_include_directories(building_clock_living_trace PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
 target_compile_features(building_clock_living_trace PRIVATE c_std_11)
 target_compile_definitions(building_clock_living_trace PRIVATE BUILDING_CLOCK_TRACE_UPKEEP)
 target_compile_options(building_clock_living_trace PRIVATE -Wall -Wextra -Werror)

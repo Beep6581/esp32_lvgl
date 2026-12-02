@@ -14,6 +14,181 @@ in the current worktree; its historical measurements are not regenerated here.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
 
+## Shared RGB565 renderer and ESP32 app mode (2026-12-03)
+
+This uncommitted milestone follows `31e3a3b`. Gameplay, generator version,
+capacities, speeds, actions and timing profiles are unchanged. Display timing,
+bounce buffers, two panel framebuffers, cache, PSRAM and LVGL configuration are
+unchanged. No dirty-region optimization is included.
+
+### Architecture and implementation
+
+- `building_clock_render.h` exposes a caller-owned RGB565 surface and full scene
+  draw. `building_clock_render.c` preserves the old viewer's draw order;
+  `building_clock_raster.c` supplies clipped opaque rectangles, endpoint-inclusive
+  integer lines and outlines. No SDL/ESP-IDF types enter the renderer API.
+- `building_clock_art.inc` is the one private artwork implementation, extracted
+  from the viewer with unchanged poses, animation timing and layering. Existing
+  contact-sheet fixtures exercise those same helpers. There is no sprite-sheet
+  conversion or second firmware artwork implementation.
+- Linux renders native RGB565 into an SDL-owned software surface. SDL handles
+  scaling, controls and PNG/BMP export only. RGB888 -> RGB565 color quantization
+  is intentional and is now visible during desktop development.
+- The pre-existing 5x7 font was moved unchanged into `components/pixel_font` so
+  display and portable renderer share an accurate independent dependency.
+- `components/building_clock_app` wires the separate `APP_MODE_BUILDERS` choice.
+  `main` only starts the existing direct panel path, starts the app and enables
+  the backlight. Air Quality, diagnostics and the particle clock stay separate;
+  the repository default remains Air Quality and local sdkconfig remains the
+  particle clock. No touch/I2C/sensor initialization is added to Builders.
+
+The firmware uses public ESP-IDF RGB APIs and the Flame Clock's conservative
+framebuffer-completion fence. It renders only into the reusable back buffer,
+submits that panel-owned pointer without an intermediate image, and waits for
+a completion after the post-submit count before recycling the old front.
+Full redraw needs no cross-buffer dirty synchronization. The initial complete
+frame is submitted before enabling backlight. Existing Flame Clock code is not
+refactored or redirected.
+
+The simulation task runs elapsed time in 50 ms quanta, retains microsecond
+remainder/backlog, and processes at most 1000 ms per pass. It never waits for
+the display. A lower-priority rendering task captures a coherent snapshot under
+a mutex, releases it, draws, submits and independently paces presentation.
+Default presentation is 50 ms (20 FPS), matching accepted simulation/pose timing;
+`CONFIG_BUILDERS_RENDER_PERIOD_MS` may be reduced for profiling without changing
+gameplay. Faster submissions can repeat the same simulation instant; metrics
+distinguish them. No render interpolation or faster worker behavior is added.
+
+Startup obtains an automatic boot seed or a fixed root through menuconfig.
+Replay root/version/attempt/family are logged. Existing system UTC/local timezone
+are sampled once per second, including a next-minute DST offset forecast. With
+unset time (civil year <2020), an explicitly logged 1984-10-26 14:37 demo runs
+continuously until valid system time arrives. Valid time at startup initializes
+complete current digits; later corrections use the existing safe retargeting.
+No Wi-Fi, SNTP, timezone database or RTC acquisition was added.
+
+For reproducible hardware workloads, `CONFIG_BUILDERS_DEMO_CLOCK` optionally
+ignores system time and starts a normally progressing clock at configurable
+hour/minute/second on 1984-10-26. This changes test inputs, not simulation speed,
+milestones or safety. It is off by default.
+
+### Resource review and serial instrumentation
+
+An initial all-internal context left only about 104442 B of linker DIRAM
+headroom before runtime allocation. The unchanged bounce pair alone needs
+76800 B. The final adapter therefore allocates the immutable world plus copied
+snapshot once in PSRAM (19280 B), keeping hot simulation and ISR/task state in
+11872 B internal BSS. This restores linker DIRAM headroom to about 123706 B;
+that is not a measured runtime free heap or proof that allocation succeeds.
+
+Two task stacks request 8192 B each, plus FreeRTOS task/mutex overhead. The two
+existing panel framebuffers remain 921600 B total and there is no third image.
+Renderer loops allocate nothing and keep no persistent per-brick state.
+Compiler stack-usage reports are generated for Builders components: render task
+336 B, simulation task 112 B, worker drawing 448 B and falling/debris drawing
+832 B own frames; nested calls and library/ISR overhead are additional.
+Hardware stack high-water values, not these individual frames, decide safety.
+
+Every five seconds, two concise serial lines report:
+
+- submission FPS and number of distinct simulation instants presented;
+- mean/max full raster time, snapshot+mutex time and framebuffer-reuse wait;
+- presentation deadline overruns;
+- simulation step count/mean time, lifetime worst step, current/maximum retained
+  backlog, late catch-up passes and errors;
+- free/largest internal heap block, free PSRAM, task stack high-water bytes and
+  worker/job/load slot use.
+
+Times are elapsed wall time including preemption/interrupts, not CPU utilization.
+FPS counts accepted submissions, not an independently measured optical display
+rate. High-water/backlog maxima are labeled lifetime; rendering maxima reset
+each log window. Instrumentation has no per-frame serial logging.
+
+### Verification and visual evidence
+
+The headless core suite passes 20/20; the viewer suite passes 18/18, including
+the new renderer tests. The 32-root/480-case throughput run retains **87/96
+(90.6%)** single-digit <=60 s for six plus relief; no simulation code changed.
+The renderer passes strict C warnings including conversion/shadow checks, and
+ASan/UBSan checks cover raster boundaries and 500 read-only deterministic
+construction snapshots.
+
+A preserved pre-extraction executable was used for 120 paired full-scene
+captures: five family fixtures x stable/single/three-digit/midnight/animals x
+2/12/30/65 seconds, plus twenty angel/devil frames including consecutive
+fall/impact/departure poses. All have **zero differing RGB565 pixels**. Original RGB888
+captures are compared after conversion to RGB565, not falsely claimed to retain
+all 24-bit colors. Line tests cover 2401 slopes/directions against SDL, which
+caught and corrected midpoint rounding during extraction.
+
+Complete 100 ms sequences were exported for central-family continuous midnight
+(120 s), bridge animals (120 s), angel/devil replacement stories (22 s each),
+and a 50 ms single-digit collapse sequence (20 s). Selected frames and consecutive
+frames are inspected, not claimed as a viewing of every exported frame. The
+native artwork, worker scale, ropes, masonry, crane and calendar layering remain
+unchanged. No artistic/gameplay redesign is part of this milestone.
+
+Evidence is repository-local and ignored under `build/builders_integration/`:
+`fidelity_compare.log`, `core_tests.log`, `viewer_tests.log`, `throughput.log`,
+`sanitizer_render.log`, `sequence_sheet.png` and the sequence directories.
+All four firmware modes build: Builders, particle clock, Air Quality and screen
+diagnostics. Source formatting, ASCII and diff checks pass. Logs are the
+`firmware_*.log` files in the same evidence directory.
+
+The serial device was initially invisible inside the sandbox but accessible
+outside it. The isolated profiling build was successfully flashed (verified
+flash hashes), and the user confirmed that the display looks excellent. A
+separate serial reader captured startup and three five-second metric windows
+without changing console/display configuration. The ordinary IDF monitor did
+not capture UART output in this environment; its session-owned processes were
+stopped, and the standalone reader has exited, releasing the port.
+
+Initial hardware observations (`hardware_runtime.log`, not prolonged qualification):
+
+- 19.9-20.0 submission FPS at the configured 50 ms presentation interval.
+- Mean full raster 27.9-28.1 ms; observed maximum 29.377 ms.
+- Simulation mean 0.288-1.127 ms; a supply/route burst reached 36.741 ms.
+  Snapshot+mutex waiting peaked at 35.463 ms in that window, with one late
+  presentation. This is a real remaining scheduling/latency observation, not
+  hidden by the otherwise steady frame rate.
+- Zero simulation errors/late catch-up passes; retained fractional backlog
+  stayed at 31-32 ms, below a simulation quantum.
+- Free internal heap 93759 B, largest block 47104 B; PSRAM free 6703048 B.
+- Minimum observed free stacks: simulation 4740 B, render 6028 B, startup 1456 B.
+
+These windows cover initial activity/preparation, not the full first rollover,
+all families, collapse peaks or midnight. No rendering optimization was made
+from this short sample. On-device visual feedback is the user's observation;
+the agent inspected the SDL frames, not a camera view of the LCD.
+
+### Build, flash and next measurements
+
+For a normal build, run `idf.py menuconfig`, select Application -> Clock -
+Builders, optionally choose a fixed seed, then `idf.py build`. No fullclean or
+display-setting changes are required.
+
+This session also keeps an isolated Builders configuration/build at
+`build/builders_firmware` (fixed seed `0x6a09e667f3bcc909`, 50 ms presentation,
+explicit profiling clock starting at 14:37:35),
+without changing the original local application selection. Once the device is
+visible, use the configured build directory explicitly:
+
+```sh
+idf.py -B build/builders_firmware -p /dev/ttyACM0 flash monitor
+```
+
+Startup framebuffer/bounce/task allocation and initial stack headroom passed.
+Next record
+quiet-site, ordinary single-digit, multi-digit and midnight render/wait/lag
+metrics and visually check tearing/corruption. Only after these measurements
+should presentation pacing, dirty regions or other rendering optimizations be
+considered. RGB bandwidth, PSRAM contention and startup SRAM remain measured-
+hardware questions, not extrapolated host guarantees. Continuation point:
+collect longer logs through rollover/collapse/rebuild on this unchanged build,
+then representative other seeds and multi-digit starts. Review the measured
+simulation/lock burst before proposing any optimization. Changes remain
+uncommitted on buildclock; do not commit without instruction.
+
 ## Minute-ahead preparation and real-time scheduling (2026-12-02)
 
 ### Implemented behavior

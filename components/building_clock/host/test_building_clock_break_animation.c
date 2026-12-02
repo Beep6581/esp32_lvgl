@@ -30,10 +30,10 @@ static void prepare_break_scene(building_clock_scene_snapshot_t* scene, building
     }
 }
 
-static void render_break_scene(SDL_Renderer* renderer, building_clock_scene_snapshot_t* scene, uint32_t ms) {
+static void render_break_scene(building_clock_surface_t* renderer, building_clock_scene_snapshot_t* scene, uint32_t ms) {
     scene->state.elapsed_ms = ms;
     set_color(renderer, COLOR_BACKGROUND);
-    (void)SDL_RenderClear(renderer);
+    (void)building_clock_draw_clear(renderer);
     draw_platforms(renderer, scene->world);
     for (uint8_t id = 0U; id < scene->state.worker_count; id++) {
         scene->state.workers[id].behavior_timer_ms = 4000U + ms;
@@ -47,25 +47,25 @@ static void render_break_scene(SDL_Renderer* renderer, building_clock_scene_snap
         draw_worker(renderer, scene, id, false);
     }
     draw_bottle_throws(renderer, scene);
-    SDL_RenderPresent(renderer);
+    building_clock_sdl_surface_present(renderer);
 }
 
-static uint32_t draw_and_hash(SDL_Renderer* renderer, SDL_Surface* canvas, const building_clock_scene_snapshot_t* scene) {
+static uint32_t draw_and_hash(building_clock_surface_t* renderer, SDL_Surface* canvas, const building_clock_scene_snapshot_t* scene) {
     set_color(renderer, COLOR_BACKGROUND);
-    (void)SDL_RenderClear(renderer);
+    (void)building_clock_draw_clear(renderer);
     draw_worker(renderer, scene, 0U, false);
     draw_bottle_throws(renderer, scene);
-    SDL_RenderPresent(renderer);
+    building_clock_sdl_surface_present(renderer);
     uint32_t hash = UINT32_C(2166136261);
     for (int y = 0; y < canvas->h; y++) {
-        const uint32_t* row = (const uint32_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
+        const uint16_t* row = (const uint16_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
         for (int x = 0; x < canvas->w; x++)
             hash = (hash ^ row[x]) * UINT32_C(16777619);
     }
     return hash;
 }
 
-static void test_mixed_worker_designs(SDL_Renderer* renderer, SDL_Surface* canvas, building_clock_scene_snapshot_t* scene) {
+static void test_mixed_worker_designs(building_clock_surface_t* renderer, SDL_Surface* canvas, building_clock_scene_snapshot_t* scene) {
     const building_clock_scene_snapshot_t original = *scene;
     static const building_clock_worker_state_kind_t states[] = {BUILDING_CLOCK_WORKER_WALK, BUILDING_CLOCK_WORKER_CLIMB, BUILDING_CLOCK_WORKER_HAMMER, BUILDING_CLOCK_WORKER_DRINK,
                                                                 BUILDING_CLOCK_WORKER_REST};
@@ -81,12 +81,12 @@ static void test_mixed_worker_designs(SDL_Renderer* renderer, SDL_Surface* canva
                     scene->worker_presentation_positions[id] = (building_clock_point_t){240, 240};
                     const building_clock_scene_snapshot_t before = *scene;
                     set_color(renderer, COLOR_BACKGROUND);
-                    (void)SDL_RenderClear(renderer);
+                    (void)building_clock_draw_clear(renderer);
                     draw_worker(renderer, scene, id, false);
-                    SDL_RenderPresent(renderer);
+                    building_clock_sdl_surface_present(renderer);
                     unsigned cap_pixels = 0U;
                     for (int y = 210; y < 246; y++) {
-                        const uint32_t* row = (const uint32_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
+                        const uint16_t* row = (const uint16_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
                         for (int x = 220; x < 260; x++)
                             cap_pixels += row[x] == flat_cap ? 1U : 0U;
                     }
@@ -167,27 +167,27 @@ static unsigned count_ink(SDL_Surface* canvas) {
     const uint32_t background = SDL_MapRGBA(canvas->format, COLOR_BACKGROUND.r, COLOR_BACKGROUND.g, COLOR_BACKGROUND.b, 255U);
     unsigned ink = 0U;
     for (int y = 0; y < canvas->h; y++) {
-        const uint32_t* row = (const uint32_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
+        const uint16_t* row = (const uint16_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
         for (int x = 0; x < canvas->w; x++)
             ink += row[x] != background ? 1U : 0U;
     }
     return ink;
 }
 
-static void test_bottle_and_smash(SDL_Renderer* renderer, SDL_Surface* canvas) {
+static void test_bottle_and_smash(building_clock_surface_t* renderer, SDL_Surface* canvas) {
     unsigned minimum = UINT_MAX, maximum = 0U;
     for (unsigned pose = 0U; pose < 8U; pose++) {
         for (int direction = -1; direction <= 1; direction += 2) {
             set_color(renderer, COLOR_BACKGROUND);
-            (void)SDL_RenderClear(renderer);
+            (void)building_clock_draw_clear(renderer);
             draw_bottle(renderer, 240, 240, pose, direction);
-            SDL_RenderPresent(renderer);
+            building_clock_sdl_surface_present(renderer);
             const unsigned ink = count_ink(canvas);
             const uint32_t green = SDL_MapRGBA(canvas->format, COLOR_BOTTLE.r, COLOR_BOTTLE.g, COLOR_BOTTLE.b, 255U);
             const uint32_t blue = SDL_MapRGBA(canvas->format, COLOR_BOTTLE_LABEL.r, COLOR_BOTTLE_LABEL.g, COLOR_BOTTLE_LABEL.b, 255U);
             const uint32_t background = SDL_MapRGBA(canvas->format, COLOR_BACKGROUND.r, COLOR_BACKGROUND.g, COLOR_BACKGROUND.b, 255U);
             for (int y = 233; y <= 247; y++) {
-                const uint32_t* row = (const uint32_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
+                const uint16_t* row = (const uint16_t*)((const uint8_t*)canvas->pixels + y * canvas->pitch);
                 for (int x = 233; x <= 247; x++)
                     assert(row[x] == green || row[x] == blue || row[x] == background);
             }
@@ -199,9 +199,9 @@ static void test_bottle_and_smash(SDL_Renderer* renderer, SDL_Surface* canvas) {
     const building_clock_platform_t platform = {.x_start = 0, .x_end = 479, .surface_y = 243};
     for (uint32_t age = 0U; age <= 750U; age += 50U) {
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_bottle_smash(renderer, (building_clock_point_t){240, 240}, &platform, 1, age);
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         assert(age < 750U ? count_ink(canvas) == 5U : count_ink(canvas) == 0U);
         for (unsigned id = 0U; id < 5U; id++) {
             const building_clock_point_t start = rolling_bottle_fragment((building_clock_point_t){240, 240}, 1, 0U, id);
@@ -214,7 +214,7 @@ static void test_bottle_and_smash(SDL_Renderer* renderer, SDL_Surface* canvas) {
     printf("Bottle rotation footprint: %u..%u pixels; five rolling pixels for 750 ms\n", minimum, maximum);
 }
 
-static void test_render_replay(SDL_Renderer* renderer, SDL_Surface* canvas, building_clock_scene_snapshot_t* scene) {
+static void test_render_replay(building_clock_surface_t* renderer, SDL_Surface* canvas, building_clock_scene_snapshot_t* scene) {
     for (unsigned state = 0U; state < 2U; state++) {
         building_clock_worker_t* worker = &scene->state.workers[0];
         worker->state = state == 0U ? BUILDING_CLOCK_WORKER_SMOKE : BUILDING_CLOCK_WORKER_DRINK;
@@ -258,7 +258,7 @@ static void test_render_replay(SDL_Renderer* renderer, SDL_Surface* canvas, buil
     assert(tea == draw_and_hash(renderer, canvas, scene));
 }
 
-static void test_real_throw_persists(SDL_Renderer* renderer, SDL_Surface* canvas) {
+static void test_real_throw_persists(building_clock_surface_t* renderer, SDL_Surface* canvas) {
     for (unsigned rollover = 0U; rollover < 2U; rollover++) {
         viewer_t viewer = {.root_seed = DEFAULT_SEED, .generator_version = BUILDING_CLOCK_GENERATOR_VERSION, .scenario = SCENARIO_STABLE};
         assert(reset_viewer(&viewer, true));
@@ -289,9 +289,9 @@ static void test_real_throw_persists(SDL_Renderer* renderer, SDL_Surface* canvas
             const uint64_t since_release = viewer.scene.state.elapsed_ms - released.elapsed_ms;
             if (since_release >= landing.elapsed_ms && since_release < landing.elapsed_ms + 750U) {
                 set_color(renderer, COLOR_BACKGROUND);
-                (void)SDL_RenderClear(renderer);
+                (void)building_clock_draw_clear(renderer);
                 draw_bottle_throws(renderer, &viewer.scene);
-                SDL_RenderPresent(renderer);
+                building_clock_sdl_surface_present(renderer);
                 assert(count_ink(canvas) == 5U);
                 rolling_frames++;
             }
@@ -340,9 +340,9 @@ static void save_builder_design_sheets(const char* directory) {
         {"SMOKE", BUILDING_CLOCK_WORKER_SMOKE, BUILDING_CLOCK_FACING_RIGHT},         {"DRINK / SIP", BUILDING_CLOCK_WORKER_DRINK, BUILDING_CLOCK_FACING_RIGHT},
         {"REST", BUILDING_CLOCK_WORKER_REST, BUILDING_CLOCK_FACING_RIGHT},
     };
-    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, 1360, 1232, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, 1360, 1232, 16, SDL_PIXELFORMAT_RGB565);
     assert(sheet != NULL);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(sheet);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(sheet);
     assert(renderer != NULL);
     building_clock_world_t world = {0};
     world.navigation.edge_count = 1U;
@@ -351,7 +351,7 @@ static void save_builder_design_sheets(const char* directory) {
     for (unsigned frame = 0U; frame < 80U; frame++) {
         const uint32_t ms = frame * 50U;
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_text(renderer, 10, 10, 1, COLOR_WORKER, "BUILDERS / ACTUAL GAME ANIMATION / A IS UNCHANGED REFERENCE");
         draw_text(renderer, 10, 26, 1, COLOR_WORKER, "EACH CELL: NATIVE SIZE AT LEFT + EXACT 4X PIXELS AT RIGHT");
         scene.state.elapsed_ms = ms;
@@ -377,19 +377,19 @@ static void save_builder_design_sheets(const char* directory) {
                 const building_clock_scene_snapshot_t before = scene;
                 draw_worker_design(renderer, &scene, 0U, false, design);
                 assert(memcmp(&before, &scene, sizeof(scene)) == 0);
-                (void)SDL_RenderSetScale(renderer, 4.0f, 4.0f);
+                (void)building_clock_sdl_surface_scale(renderer, 4.0f, 4.0f);
                 scene.worker_presentation_positions[0] = (building_clock_point_t){(int16_t)((x + 116) / 4), (int16_t)((y + 96) / 4)};
                 draw_worker_design(renderer, &scene, 0U, false, design);
-                (void)SDL_RenderSetScale(renderer, 1.0f, 1.0f);
+                (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
             }
         }
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         char path[512];
         const int length = snprintf(path, sizeof(path), "%s/builder_%02u.png", directory, frame);
         assert(length > 0 && (size_t)length < sizeof(path));
         assert(save_png(sheet, path));
     }
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(sheet);
     puts("Builder design contact sheets: 80 frames at 50 ms; six designs, nine actions; read-only drawing");
 }
@@ -397,8 +397,8 @@ static void save_builder_design_sheets(const char* directory) {
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
-    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 32, SDL_PIXELFORMAT_ARGB8888);
-    SDL_Renderer* renderer = canvas == NULL ? NULL : SDL_CreateSoftwareRenderer(canvas);
+    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
+    building_clock_surface_t* renderer = canvas == NULL ? NULL : building_clock_sdl_surface_create(canvas);
     if (renderer == NULL)
         return 1;
     building_clock_world_t world;
@@ -433,7 +433,7 @@ int main(int argc, char** argv) {
         printf("Break rendering: four workers, repeat=%u, %.3f us/frame\n", repeat, (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 20000.0);
     }
     printf("Persistent sizes: worker=%zu state=%zu snapshot=%zu\n", sizeof(building_clock_worker_t), sizeof(building_clock_simulation_state_t), sizeof(building_clock_scene_snapshot_t));
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(canvas);
     SDL_Quit();
     return 0;

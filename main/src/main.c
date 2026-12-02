@@ -10,6 +10,8 @@
 #include "ui.h"
 #elif CONFIG_APP_MODE_CLOCK
 #include "clock.h"
+#elif CONFIG_APP_MODE_BUILDERS
+#include "building_clock_app.h"
 #endif
 
 #include "esp_log.h"
@@ -46,12 +48,10 @@ static const char* TAG = "main";
 #endif
 
 void app_main(void) {
-    ESP_LOGI(TAG,
-             "Build config: LV_DEF_REFR_PERIOD=%d ms, LV_USE_SYSMON=%d, LV_USE_PERF_MONITOR=%d, PSRAM=%s/%d MHz, D-cache=%d KiB/%d B line, PSRAM XIP=%d",
-             LV_DEF_REFR_PERIOD, LV_USE_SYSMON, LV_USE_PERF_MONITOR, APP_PSRAM_MODE, CONFIG_SPIRAM_SPEED, CONFIG_ESP32S3_DATA_CACHE_SIZE / 1024,
-             CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE, APP_PSRAM_XIP_ENABLED);
+    ESP_LOGI(TAG, "Build config: LV_DEF_REFR_PERIOD=%d ms, LV_USE_SYSMON=%d, LV_USE_PERF_MONITOR=%d, PSRAM=%s/%d MHz, D-cache=%d KiB/%d B line, PSRAM XIP=%d", LV_DEF_REFR_PERIOD, LV_USE_SYSMON,
+             LV_USE_PERF_MONITOR, APP_PSRAM_MODE, CONFIG_SPIRAM_SPEED, CONFIG_ESP32S3_DATA_CACHE_SIZE / 1024, CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE, APP_PSRAM_XIP_ENABLED);
 
-#if !CONFIG_APP_MODE_CLOCK
+#if !CONFIG_APP_MODE_CLOCK && !CONFIG_APP_MODE_BUILDERS
     ESP_ERROR_CHECK(i2c_bus_init());
 #endif
 
@@ -60,17 +60,23 @@ void app_main(void) {
     ESP_ERROR_CHECK(air_quality_start());
 #elif CONFIG_APP_MODE_SCREEN_DIAGNOSTICS
     ESP_LOGI(TAG, "Starting screen-diagnostics mode");
+#elif CONFIG_APP_MODE_BUILDERS
+    ESP_LOGI(TAG, "Starting Builders clock mode");
 #else
     ESP_LOGI(TAG, "Starting particle-clock mode");
 #endif
 
-#if CONFIG_APP_MODE_CLOCK
+#if CONFIG_APP_MODE_CLOCK || CONFIG_APP_MODE_BUILDERS
     esp_lcd_panel_handle_t panel = display_init_direct();
     if (panel == NULL) {
         ESP_LOGE(TAG, "display_init_direct failed");
         return;
     }
+#if CONFIG_APP_MODE_BUILDERS
+    ESP_ERROR_CHECK(building_clock_app_start(panel));
+#else
     ESP_ERROR_CHECK(clock_start(panel));
+#endif
     ESP_ERROR_CHECK(display_backlight_on());
 #else
     lv_display_t* disp = display_init();

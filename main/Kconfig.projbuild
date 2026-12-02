@@ -14,6 +14,57 @@ config APP_MODE_CLOCK
     bool "Particle clock"
     select LV_FONT_MONTSERRAT_48
 
+config APP_MODE_BUILDERS
+    bool "Clock - Builders"
+
 endchoice
+
+if APP_MODE_BUILDERS
+
+config BUILDERS_FIXED_SEED
+    bool "Use a reproducible Builders world seed"
+    default n
+
+config BUILDERS_ROOT_SEED
+    string "Root seed (decimal or 0x hexadecimal)"
+    depends on BUILDERS_FIXED_SEED
+    default "0x6a09e667f3bcc909"
+
+config BUILDERS_RENDER_PERIOD_MS
+    int "Full-redraw presentation period (ms)"
+    range 1 1000
+    default 50
+    help
+        Default 20 FPS matches the existing 50 ms simulation/pose cadence.
+        This affects presentation only; reduce for hardware profiling.
+        Simulation remains fixed at 50 ms regardless of render performance.
+
+config BUILDERS_DEMO_CLOCK
+    bool "Use a fixed-start demo clock for hardware profiling"
+    default n
+    help
+        Ignore system time and run normally from the configured demo time.
+        This makes rollover workloads reproducible without waiting for RTC/NTP.
+
+if BUILDERS_DEMO_CLOCK
+
+config BUILDERS_DEMO_HOUR
+    int "Demo start hour"
+    range 0 23
+    default 14
+
+config BUILDERS_DEMO_MINUTE
+    int "Demo start minute"
+    range 0 59
+    default 37
+
+config BUILDERS_DEMO_SECOND
+    int "Demo start second"
+    range 0 59
+    default 55
+
+endif
+
+endif
 
 endmenu

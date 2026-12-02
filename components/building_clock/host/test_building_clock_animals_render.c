@@ -13,7 +13,7 @@ static uint32_t frame_hash(SDL_Surface* surface, unsigned* ink, int* top) {
     *ink = 0U;
     *top = surface->h;
     for (int y = 210; y < 247; y++) {
-        const uint32_t* row = (const uint32_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
+        const uint16_t* row = (const uint16_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
         for (int x = 210; x < 270; x++) {
             hash = (hash ^ row[x]) * UINT32_C(16777619);
             if (row[x] != background) {
@@ -26,7 +26,7 @@ static uint32_t frame_hash(SDL_Surface* surface, unsigned* ink, int* top) {
     return hash;
 }
 
-static void check_art(SDL_Renderer* renderer, SDL_Surface* surface) {
+static void check_art(building_clock_surface_t* renderer, SDL_Surface* surface) {
     static const building_clock_animal_pose_t poses[] = {BUILDING_CLOCK_ANIMAL_WALK, BUILDING_CLOCK_ANIMAL_RUN, BUILDING_CLOCK_ANIMAL_CLIMB, BUILDING_CLOCK_ANIMAL_SNIFF};
     for (unsigned cat = 0U; cat < 2U; cat++) {
         for (unsigned p = 0U; p < sizeof(poses) / sizeof(poses[0]); p++) {
@@ -41,12 +41,12 @@ static void check_art(SDL_Renderer* renderer, SDL_Surface* surface) {
                     a->pose_elapsed_ms = (uint16_t)(frame * 180U);
                     const building_clock_animal_story_t before = story;
                     set_color(renderer, COLOR_BACKGROUND);
-                    (void)SDL_RenderClear(renderer);
+                    (void)building_clock_draw_clear(renderer);
                     if (cat != 0U)
                         draw_cat(renderer, &story);
                     else
                         draw_mouse(renderer, &story);
-                    SDL_RenderPresent(renderer);
+                    building_clock_sdl_surface_present(renderer);
                     assert(memcmp(&before, &story, sizeof(story)) == 0);
                     unsigned ink;
                     int top;
@@ -68,9 +68,9 @@ static void check_art(SDL_Renderer* renderer, SDL_Surface* surface) {
         const building_clock_animal_story_t story = {
             .phase = BUILDING_CLOCK_ANIMALS_TRANSFORM, .mouse_enlarged = big != 0U, .mouse = {.position = {240, 240}, .visible = true, .pose = BUILDING_CLOCK_ANIMAL_ROAR, .facing = 1}};
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_mouse(renderer, &story);
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         int top;
         (void)frame_hash(surface, big != 0U ? &enlarged : &normal, &top);
     }
@@ -78,7 +78,7 @@ static void check_art(SDL_Renderer* renderer, SDL_Surface* surface) {
     printf("Animal art: walk/run/climb/sniff animate in both directions; transformation footprint %u -> %u pixels; read-only drawing\n", normal, enlarged);
 }
 
-static void check_climbing_tails(SDL_Renderer* renderer, SDL_Surface* surface) {
+static void check_climbing_tails(building_clock_surface_t* renderer, SDL_Surface* surface) {
     for (unsigned cat = 0U; cat < 2U; cat++) {
         for (unsigned big = 0U; big < (cat != 0U ? 1U : 2U); big++) {
             for (int facing = -1; facing <= 1; facing += 2) {
@@ -90,16 +90,16 @@ static void check_climbing_tails(SDL_Renderer* renderer, SDL_Surface* surface) {
                     building_clock_animal_t* a = cat != 0U ? &story.cat : &story.mouse;
                     *a = (building_clock_animal_t){.position = {240, 240}, .visible = true, .pose = BUILDING_CLOCK_ANIMAL_CLIMB, .facing = (int8_t)facing, .climb_direction = (int8_t)direction};
                     set_color(renderer, COLOR_BACKGROUND);
-                    (void)SDL_RenderClear(renderer);
+                    (void)building_clock_draw_clear(renderer);
                     if (cat != 0U)
                         draw_cat(renderer, &story);
                     else
                         draw_mouse(renderer, &story);
-                    SDL_RenderPresent(renderer);
+                    building_clock_sdl_surface_present(renderer);
                     /* Outermost tail columns exclude the body and paws. */
                     for (int row = 0; row < 32; row++) {
                         const int y = direction < 0 ? axis - 16 + row : axis + 16 - row;
-                        const uint32_t* pixels = (const uint32_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
+                        const uint16_t* pixels = (const uint16_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
                         for (int column = 0; column < 2; column++) {
                             if (direction < 0)
                                 ascending[row][column] = pixels[left + column];
@@ -114,7 +114,7 @@ static void check_climbing_tails(SDL_Renderer* renderer, SDL_Surface* surface) {
     puts("Climbing tails mirror vertically on descent: cat and both mouse sizes, both facings");
 }
 
-static void check_jump_art(SDL_Renderer* renderer, SDL_Surface* surface) {
+static void check_jump_art(building_clock_surface_t* renderer, SDL_Surface* surface) {
     const uint32_t background = SDL_MapRGBA(surface->format, COLOR_BACKGROUND.r, COLOR_BACKGROUND.g, COLOR_BACKGROUND.b, 255U);
     for (unsigned cat = 0U; cat < 2U; cat++) {
         int tops[3];
@@ -125,15 +125,15 @@ static void check_jump_art(SDL_Renderer* renderer, SDL_Surface* surface) {
                 .position = {240, 240}, .visible = true, .pose = BUILDING_CLOCK_ANIMAL_RUN, .facing = 1, .jump_elapsed_ms = frame == 1U ? 325U : 0U, .jump_duration_ms = 650U};
             const building_clock_animal_story_t before = story;
             set_color(renderer, COLOR_BACKGROUND);
-            (void)SDL_RenderClear(renderer);
+            (void)building_clock_draw_clear(renderer);
             if (cat != 0U)
                 draw_cat(renderer, &story);
             else
                 draw_mouse(renderer, &story);
-            SDL_RenderPresent(renderer);
+            building_clock_sdl_surface_present(renderer);
             tops[frame] = surface->h;
             for (int y = 0; y < surface->h; y++) {
-                const uint32_t* row = (const uint32_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
+                const uint16_t* row = (const uint16_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
                 for (int x = 0; x < surface->w; x++)
                     if (row[x] != background && y < tops[frame])
                         tops[frame] = y;
@@ -145,7 +145,7 @@ static void check_jump_art(SDL_Renderer* renderer, SDL_Surface* surface) {
     puts("Both species visibly jump and return to their original height; read-only drawing");
 }
 
-static void check_cat_character(SDL_Renderer* renderer, SDL_Surface* surface, const char* review_directory) {
+static void check_cat_character(building_clock_surface_t* renderer, SDL_Surface* surface, const char* review_directory) {
     static const struct {
         const char* label;
         building_clock_animal_story_phase_t phase;
@@ -170,13 +170,13 @@ static void check_cat_character(SDL_Renderer* renderer, SDL_Surface* surface, co
                                                       .pose_elapsed_ms = (uint16_t)(frame * 100U)};
                 const building_clock_animal_story_t before = story;
                 set_color(renderer, COLOR_BACKGROUND);
-                (void)SDL_RenderClear(renderer);
+                (void)building_clock_draw_clear(renderer);
                 draw_cat(renderer, &story);
-                SDL_RenderPresent(renderer);
+                building_clock_sdl_surface_present(renderer);
                 int left = 480, right = 0, top = 480, bottom = 0;
                 unsigned green_pixels = 0U;
                 for (int y = 210; y < 250; y++) {
-                    const uint32_t* row = (const uint32_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
+                    const uint16_t* row = (const uint16_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
                     for (int x = 210; x < 270; x++) {
                         green_pixels += row[x] == green ? 1U : 0U;
                         if (row[x] == background)
@@ -199,7 +199,7 @@ static void check_cat_character(SDL_Renderer* renderer, SDL_Surface* surface, co
         if (review_directory == NULL)
             continue;
         set_color(renderer, COLOR_BACKGROUND);
-        (void)SDL_RenderClear(renderer);
+        (void)building_clock_draw_clear(renderer);
         draw_text(renderer, 10, 10, 1, COLOR_WORKER, "CAT POSES - NATIVE SIZE - BOTH DIRECTIONS");
         for (unsigned p = 0U; p < sizeof(poses) / sizeof(poses[0]); p++) {
             const int y = 65 + (int)p * 65;
@@ -216,7 +216,7 @@ static void check_cat_character(SDL_Renderer* renderer, SDL_Surface* surface, co
                 draw_cat(renderer, &story);
             }
         }
-        SDL_RenderPresent(renderer);
+        building_clock_sdl_surface_present(renderer);
         char path[512];
         const int length = snprintf(path, sizeof(path), "%s/%02u.png", review_directory, frame);
         assert(length > 0 && (size_t)length < sizeof(path));
@@ -240,12 +240,12 @@ static void save_cat_face_sheet(const char* path, unsigned group) {
         {"HUNT RIGHT", BUILDING_CLOCK_ANIMALS_CHASE_MOUSE, BUILDING_CLOCK_ANIMAL_RUN, 1, 100U}, {"HUNT LEFT", BUILDING_CLOCK_ANIMALS_CHASE_MOUSE, BUILDING_CLOCK_ANIMAL_RUN, -1, 100U},
         {"SCARED", BUILDING_CLOCK_ANIMALS_CHASE_CAT, BUILDING_CLOCK_ANIMAL_RUN, 1, 300U},       {"LOOK BACK", BUILDING_CLOCK_ANIMALS_CHASE_CAT, BUILDING_CLOCK_ANIMAL_RUN, 1, 0U},
     };
-    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, 960, 784, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, 960, 784, 16, SDL_PIXELFORMAT_RGB565);
     assert(sheet != NULL);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(sheet);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(sheet);
     assert(renderer != NULL);
     set_color(renderer, COLOR_BACKGROUND);
-    (void)SDL_RenderClear(renderer);
+    (void)building_clock_draw_clear(renderer);
     draw_text(renderer, 10, 10, 1, COLOR_WORKER, "SAME GAME DRAWING / BODY AND TAIL UNCHANGED / NO MOUTH DRAWN");
     draw_text(renderer, 10, 26, 1, COLOR_WORKER, "EACH CELL: NATIVE SIZE AT LEFT + EXACT 4X PIXELS AT RIGHT");
     for (unsigned face = 0U; face < 4U; face++) {
@@ -261,22 +261,22 @@ static void save_cat_face_sheet(const char* path, unsigned group) {
             const building_clock_animal_story_t before = story;
             draw_cat_face_variant(renderer, &story, face + group * 4U);
             assert(memcmp(&before, &story, sizeof(story)) == 0);
-            (void)SDL_RenderSetScale(renderer, 4.0f, 4.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 4.0f, 4.0f);
             story.cat.position = (building_clock_point_t){(int16_t)((column + 116) / 4), (int16_t)((row + 72) / 4)};
             draw_cat_face_variant(renderer, &story, face + group * 4U);
-            (void)SDL_RenderSetScale(renderer, 1.0f, 1.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
         }
     }
-    SDL_RenderPresent(renderer);
+    building_clock_sdl_surface_present(renderer);
     assert(save_png(sheet, path));
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(sheet);
     printf("Cat face contact sheet: %s (native and nearest-neighbor 4x)\n", path);
 }
 
 /* Experimental art only. Rows are fur, shadow, cream, pink and dark eyes;
  * dots are transparent. No animal behavior or simulation state is duplicated. */
-static void draw_mouse_redesign(SDL_Renderer* renderer, const building_clock_animal_story_t* story, unsigned design) {
+static void draw_mouse_redesign(building_clock_surface_t* renderer, const building_clock_animal_story_t* story, unsigned design) {
     static const char* const shapes[5][9] = {
         {"..fff..ff....", ".fppf.fpf....", "..fff.fff....", "...fffffff...", "..ffffffeff..", ".sfffffffffpp", "ssffffcccf...", ".ssssffff....", "............."},
         {".ffff.ffff...", "fpppf.fpppf..", ".ffff.ffff...", "..ffffffff...", ".sfffccceffc.", "ssfffcccccfpp", ".sssffccccc..", "..ssffffff...", "............."},
@@ -284,7 +284,7 @@ static void draw_mouse_redesign(SDL_Renderer* renderer, const building_clock_ani
         {"...ffff......", "..fppppf.....", "...ffff......", "..ffffffff...", ".fffffffecff.", "sffffffccccpp", "ssffffccccc..", ".ssssffff....", "............."},
         {"....ff.......", "...fpf.......", "....fff......", "..ssffff.....", ".sfffffffef..", "ssfffffffffpp", ".ssfffffccc..", "..ssssfff....", "............."},
     };
-    static const SDL_Color coats[5][3] = {
+    static const building_clock_draw_color_t coats[5][3] = {
         {{188, 160, 120, 255}, {111, 91, 94, 255}, {236, 216, 169, 255}}, {{150, 165, 181, 255}, {92, 111, 143, 255}, {210, 217, 218, 255}},
         {{112, 115, 143, 255}, {72, 68, 99, 255}, {192, 183, 184, 255}},  {{219, 211, 188, 255}, {160, 149, 144, 255}, {246, 232, 205, 255}},
         {{177, 128, 105, 255}, {105, 83, 99, 255}, {226, 190, 157, 255}},
@@ -295,8 +295,9 @@ static void draw_mouse_redesign(SDL_Renderer* renderer, const building_clock_ani
         return;
     const bool big = story->mouse_enlarged;
     const bool flash = story->phase == BUILDING_CLOCK_ANIMALS_TRANSFORM;
-    const SDL_Color pink = {225, 149, 151, 255};
-    const SDL_Color fur = flash ? story->phase_elapsed_ms / 100U % 2U == 0U ? (SDL_Color){252, 236, 203, 255} : (SDL_Color){226, 131, 173, 255} : coats[design - 1U][0];
+    const building_clock_draw_color_t pink = {225, 149, 151, 255};
+    const building_clock_draw_color_t fur =
+        flash ? story->phase_elapsed_ms / 100U % 2U == 0U ? (building_clock_draw_color_t){252, 236, 203, 255} : (building_clock_draw_color_t){226, 131, 173, 255} : coats[design - 1U][0];
     const unsigned gait = a->gait_units / 2U % 4U;
     const bool moving = a->pose == BUILDING_CLOCK_ANIMAL_RUN || a->pose == BUILDING_CLOCK_ANIMAL_WALK;
     const int bob = moving && gait == 1U ? -1 : 0;
@@ -309,7 +310,7 @@ static void draw_mouse_redesign(SDL_Renderer* renderer, const building_clock_ani
             const char pixel = pixels[column];
             if (pixel == '.')
                 continue;
-            const SDL_Color color = pixel == 'f' ? fur : pixel == 's' ? coats[design - 1U][1] : pixel == 'c' ? coats[design - 1U][2] : pixel == 'p' ? pink : COLOR_BACKGROUND;
+            const building_clock_draw_color_t color = pixel == 'f' ? fur : pixel == 's' ? coats[design - 1U][1] : pixel == 'c' ? coats[design - 1U][2] : pixel == 'p' ? pink : COLOR_BACKGROUND;
             const int left = column + (big ? column / 6 : 0) - (big ? 7 : 6);
             const int width = 1 + (big && (column + 1) % 6 == 0 ? 1 : 0);
             const int top = row + (big ? row / 3 : 0) - (big ? 12 : 9) + bob + (column >= 6 ? drop : 0);
@@ -322,8 +323,8 @@ static void draw_mouse_redesign(SDL_Renderer* renderer, const building_clock_ani
     set_color(renderer, pink);
     const int tail_x = x - d * (big ? 14 : 13);
     const int tip_y = y - (design == 2U || design == 5U ? 5 : design == 3U ? 1 : 3) - (int)(gait % 2U);
-    (void)SDL_RenderDrawLine(renderer, x - d * (big ? 7 : 6), y - 3 + bob, tail_x + d * 3, y - 2);
-    (void)SDL_RenderDrawLine(renderer, tail_x + d * 3, y - 2, tail_x, tip_y);
+    (void)building_clock_draw_line(renderer, x - d * (big ? 7 : 6), y - 3 + bob, tail_x + d * 3, y - 2);
+    (void)building_clock_draw_line(renderer, tail_x + d * 3, y - 2, tail_x, tip_y);
     const int stride = moving ? (int)gait - 1 : 0;
     fill_rect(renderer, x - 3 - stride, y - 1, big ? 3 : 2, 1, pink);
     fill_rect(renderer, x + 2 + stride, y - 1, big ? 3 : 2, 1, pink);
@@ -338,7 +339,7 @@ static void draw_mouse_redesign(SDL_Renderer* renderer, const building_clock_ani
     }
 }
 
-static void check_mouse_redesigns(SDL_Renderer* renderer, SDL_Surface* surface) {
+static void check_mouse_redesigns(building_clock_surface_t* renderer, SDL_Surface* surface) {
     const uint32_t background = SDL_MapRGBA(surface->format, COLOR_BACKGROUND.r, COLOR_BACKGROUND.g, COLOR_BACKGROUND.b, 255U);
     static const building_clock_animal_pose_t poses[] = {BUILDING_CLOCK_ANIMAL_RUN, BUILDING_CLOCK_ANIMAL_WALK, BUILDING_CLOCK_ANIMAL_SNIFF, BUILDING_CLOCK_ANIMAL_EAT};
     for (unsigned design = 1U; design <= 5U; design++) {
@@ -349,12 +350,12 @@ static void check_mouse_redesigns(SDL_Renderer* renderer, SDL_Surface* surface) 
                     story.mouse = (building_clock_animal_t){.position = {240, 240}, .visible = true, .pose = poses[p], .facing = (int8_t)facing, .gait_units = 2U, .pose_elapsed_ms = 150U};
                     const building_clock_animal_story_t before = story;
                     set_color(renderer, COLOR_BACKGROUND);
-                    (void)SDL_RenderClear(renderer);
+                    (void)building_clock_draw_clear(renderer);
                     draw_mouse_redesign(renderer, &story, design);
-                    SDL_RenderPresent(renderer);
+                    building_clock_sdl_surface_present(renderer);
                     int left = 480, right = 0, top = 480, bottom = 0;
                     for (int y = 210; y < 250; y++) {
-                        const uint32_t* pixels = (const uint32_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
+                        const uint16_t* pixels = (const uint16_t*)((const uint8_t*)surface->pixels + y * surface->pitch);
                         for (int x = 210; x < 270; x++) {
                             if (pixels[x] == background)
                                 continue;
@@ -399,12 +400,12 @@ static void save_animal_sheet(const char* path, unsigned kind, uint32_t elapsed_
         {"CLIMB DOWN", BUILDING_CLOCK_ANIMAL_CLIMB, 1}, {"ROAR", BUILDING_CLOCK_ANIMAL_ROAR, 0}, {"FLASH", BUILDING_CLOCK_ANIMAL_ROAR, 0},
     };
     const unsigned column_count = kind == 6U ? 6U : cat || kind == 5U ? 2U : 4U;
-    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, 160 + (int)column_count * 200, 928, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sheet = SDL_CreateRGBSurfaceWithFormat(0, 160 + (int)column_count * 200, 928, 16, SDL_PIXELFORMAT_RGB565);
     assert(sheet != NULL);
-    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(sheet);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(sheet);
     assert(renderer != NULL);
     set_color(renderer, COLOR_BACKGROUND);
-    (void)SDL_RenderClear(renderer);
+    (void)building_clock_draw_clear(renderer);
     draw_text(renderer, 10, 10, 1, COLOR_WORKER,
               cat          ? "C4-D CAT / ACTUAL GAME DRAWING / POSE REVIEW"
               : kind == 6U ? "MOUSE REDESIGNS / SAME FOOTPRINT / A IS CURRENT LAVENDER REFERENCE"
@@ -476,7 +477,7 @@ static void save_animal_sheet(const char* path, unsigned kind, uint32_t elapsed_
             else
                 draw_mouse(renderer, &story);
             assert(memcmp(&before, &story, sizeof(story)) == 0);
-            (void)SDL_RenderSetScale(renderer, 4.0f, 4.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 4.0f, 4.0f);
             animal->position = (building_clock_point_t){(int16_t)((x + 116) / 4), (int16_t)((y + 72) / 4)};
             if (cat)
                 draw_cat(renderer, &story);
@@ -489,12 +490,12 @@ static void save_animal_sheet(const char* path, unsigned kind, uint32_t elapsed_
                 draw_mouse_whisker_variant(renderer, &story, whisker_style);
             else
                 draw_mouse(renderer, &story);
-            (void)SDL_RenderSetScale(renderer, 1.0f, 1.0f);
+            (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
         }
     }
-    SDL_RenderPresent(renderer);
+    building_clock_sdl_surface_present(renderer);
     assert(save_png(sheet, path));
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(sheet);
 }
 
@@ -520,7 +521,7 @@ static void save_mouse_whisker_sheets(const char* directory, unsigned kind) {
     printf("Mouse whisker sheets: 48 frames at 50 ms in %s\n", directory);
 }
 
-static void benchmark_art(SDL_Renderer* renderer) {
+static void benchmark_art(building_clock_surface_t* renderer) {
     for (unsigned repeat = 0U; repeat < 3U; repeat++) {
         for (unsigned mode = 0U; mode < 4U; mode++) {
             building_clock_scene_snapshot_t scene = {0};
@@ -535,9 +536,9 @@ static void benchmark_art(SDL_Renderer* renderer) {
                 s->mouse.gait_units = s->cat.gait_units = (uint16_t)(frame * 3U);
                 s->phase_elapsed_ms = (frame * 50U) % 1800U;
                 set_color(renderer, COLOR_BACKGROUND);
-                (void)SDL_RenderClear(renderer);
+                (void)building_clock_draw_clear(renderer);
                 draw_animals(renderer, &scene);
-                SDL_RenderPresent(renderer);
+                building_clock_sdl_surface_present(renderer);
             }
             printf("Animal draw mode=%u repeat=%u %.3f us/frame (480x480 clear/present included)\n", mode, repeat, (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 5000.0);
         }
@@ -547,8 +548,8 @@ static void benchmark_art(SDL_Renderer* renderer) {
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
-    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 32, SDL_PIXELFORMAT_ARGB8888);
-    SDL_Renderer* renderer = surface == NULL ? NULL : SDL_CreateSoftwareRenderer(surface);
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
+    building_clock_surface_t* renderer = surface == NULL ? NULL : building_clock_sdl_surface_create(surface);
     if (renderer == NULL)
         return 1;
     check_art(renderer, surface);
@@ -578,7 +579,7 @@ int main(int argc, char** argv) {
         save_mouse_whisker_sheets(argv[2], 6U);
     if (argc > 1 && strcmp(argv[1], "--benchmark") == 0)
         benchmark_art(renderer);
-    SDL_DestroyRenderer(renderer);
+    building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(surface);
     SDL_Quit();
     return 0;
