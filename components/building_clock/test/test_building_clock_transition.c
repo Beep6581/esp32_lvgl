@@ -184,9 +184,18 @@ static bool dependency_order_is_valid(const building_clock_simulation_t* simulat
 }
 
 static bool transition_resources_clean(const building_clock_simulation_t* simulation) {
-    if (simulation->state.used_job_slot_count != 0U || simulation->state.used_load_slot_count != 0U || simulation->state.used_debris_slot_count != 0U ||
-        simulation->state.used_temp_structure_slot_count != 0U || simulation->state.falling_section_count != 0U || simulation->state.hazard_count != 0U) {
+    if (simulation->state.used_job_slot_count != 0U || simulation->state.used_debris_slot_count != 0U || simulation->state.used_temp_structure_slot_count != 0U ||
+        simulation->state.falling_section_count != 0U || simulation->state.hazard_count != 0U) {
         return false;
+    }
+    /* A corrected clock retains obsolete delivered kits at their actual cache.
+     * Counted, unowned stock is not a leaked active transport/section reference. */
+    for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_LOADS; id++) {
+        const building_clock_load_t* load = &simulation->state.loads[id];
+        if (load->status != BUILDING_CLOCK_LOAD_UNUSED && (load->status != BUILDING_CLOCK_LOAD_LANDED || load->digit_id != BUILDING_CLOCK_INVALID_ID ||
+                                                           load->carrier_worker_id != BUILDING_CLOCK_INVALID_ID || load->machinery_kind != BUILDING_CLOCK_MACHINERY_NONE)) {
+            return false;
+        }
     }
     for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
         const building_clock_digit_state_t* state = &simulation->state.digits[digit];

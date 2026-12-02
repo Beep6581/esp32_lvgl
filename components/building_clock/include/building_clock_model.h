@@ -464,6 +464,7 @@ typedef enum {
     BUILDING_CLOCK_WORKER_ROUTE_IDLE_EGRESS,
     BUILDING_CLOCK_WORKER_ROUTE_EVACUATION,
     BUILDING_CLOCK_WORKER_ROUTE_SITE_ENTRY,
+    BUILDING_CLOCK_WORKER_ROUTE_PREPOSITION,
 } building_clock_worker_route_purpose_t;
 
 typedef enum {
@@ -879,6 +880,18 @@ typedef struct {
     uint8_t weekday;
 } building_clock_date_t;
 
+typedef struct {
+    bool active;
+    uint8_t hour;
+    uint8_t minute;
+    uint8_t prepared_mask;
+    uint8_t evacuating_mask;
+    uint8_t added_hazard_mask;
+    uint16_t positioned_worker_mask;
+    uint64_t boundary_elapsed_ms;
+    uint64_t next_evacuation_check_ms;
+} building_clock_preparation_t;
+
 typedef enum {
     BUILDING_CLOCK_SITE_NO_EVENT = 0,
     BUILDING_CLOCK_SITE_BRICK_SEATED,
@@ -1037,6 +1050,7 @@ typedef struct {
     building_clock_digit_state_t digits[BUILDING_CLOCK_DIGIT_COUNT];
     building_clock_colon_state_t colon;
     building_clock_date_t date;
+    building_clock_preparation_t preparation;
     uint8_t next_site_event;
     building_clock_site_event_t recent_site_events[BUILDING_CLOCK_RECENT_SITE_EVENTS];
 

@@ -50,6 +50,29 @@ the target every 60 simulated seconds even while construction is incomplete.
 Use `--help` or `-h` for all options and interactive controls. Mode `4` selects
 continuous time interactively; `M` advances the target minute immediately.
 
+Continuous mode now starts at complete `14:37:00` on the demo date, prepares
+the following minute from second 40, evacuates using actual route costs, and
+allows new demolition only at rollover. It advances the calendar naturally.
+The immediate `single`, `rollover` and `midnight` fixtures still apply a target
+immediately, for regression comparisons rather than advance preparation.
+
+Watch a deterministic minute-ahead transition or a year rollover:
+
+```sh
+build/building_clock_viewer/building_clock_viewer --seed 0xa678d9daf251c133 \
+    --clock-start 2026-12-31T14:37:35
+build/building_clock_viewer/building_clock_viewer --seed 0x44b05394719c3d48 \
+    --clock-start 2026-12-31T23:59:35
+```
+
+`--clock-start` implies continuous mode. Add `--no-preparation` for a matched
+control. `--live-clock` instead uses the host's current UTC/local timezone,
+including the upcoming offset at a DST boundary; it cannot combine with a fixed
+start. Live mode stays at 1x, resynchronizes after pauses/corrections, and is not
+a deterministic replay input. `R` resets/resamples live time; `M` exits live mode
+to advance a test minute. The portable engine itself never reads system time.
+Recorded UTC/offset/elapsed inputs replay deterministically on host/firmware.
+
 ```sh
 build/building_clock_viewer/building_clock_viewer --seed 0xf9fd2ded6d5b25c6 --scenario continuous
 ```
@@ -95,6 +118,21 @@ Reproduce the formerly blocked bridge world over a full week:
 build/building_clock_tests/building_clock_continuous_tests \
     --world 1 --minutes 10080 --replay --profile-quanta
 ```
+
+The new clock tests cover calendars, DST events, time corrections during actual
+delivery/rope work, boundary gating, and continuous replay across every family:
+
+```sh
+build/building_clock_tests/building_clock_clock_tests --benchmark
+build/building_clock_tests/building_clock_clock_tests 1440
+build/building_clock_tests/building_clock_clock_tests 1440 off
+```
+
+The benchmark compares an identical 20-second preceding window with preparation
+enabled/disabled, then holds each target to measure recognizable/full completion.
+The day tests do not hold/reset targets during operation; only a separately
+reported final cleanup drain does. Recognition means every project has reached
+at least its RECOGNIZABLE lifecycle phase, not that every finishing action ended.
 
 A deterministic screenshot can be made
 without opening an interactive window:

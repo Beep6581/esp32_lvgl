@@ -23,6 +23,10 @@ extern "C" {
 #define BUILDING_CLOCK_BOTTLE_RELEASE_MS (BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS + BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS)
 
 typedef struct {
+    uint32_t advance_preparation_ms;
+    uint32_t advance_evacuation_check_ms;
+    uint8_t advance_sections_per_digit;
+    uint8_t advance_clearers;
     uint32_t preparation_ms;
     uint32_t minimum_evacuation_ms;
     uint32_t evacuation_margin_ms;
@@ -146,6 +150,11 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
 building_clock_simulation_status_t building_clock_simulation_required_transition_lead(const building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t hour, uint8_t minute,
                                                                                       uint32_t* required_ms);
 bool building_clock_simulation_transition_active(const building_clock_simulation_t* simulation);
+/* Forecast does not change the displayed target or demolish existing masonry.
+ * It commits through set_time at the monotonic boundary, even if unfinished. */
+building_clock_simulation_status_t building_clock_simulation_forecast(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t hour, uint8_t minute,
+                                                                      uint64_t boundary_elapsed_ms);
+void building_clock_simulation_cancel_forecast(building_clock_simulation_t* simulation, const building_clock_world_t* world);
 
 /* The caller retains and later resubmits step_result.unconsumed_ms. */
 building_clock_simulation_step_result_t building_clock_simulation_step(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms);

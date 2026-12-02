@@ -10,6 +10,7 @@ set(BUILDING_CLOCK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 add_executable(
     building_clock_viewer
     "building_clock_viewer.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_clock.c"
     "../../display/fonts/glcdfont_5x7.c"
     "${BUILDING_CLOCK_DIR}/building_clock_complete_validation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_geometry.c"
@@ -40,6 +41,14 @@ target_link_libraries(building_clock_viewer PRIVATE PkgConfig::SDL2 PkgConfig::P
 enable_testing()
 add_test(NAME building_clock_help COMMAND building_clock_viewer --help)
 set_tests_properties(building_clock_help PROPERTIES PASS_REGULAR_EXPRESSION "4 continuous")
+add_test(NAME building_clock_invalid_date COMMAND building_clock_viewer --clock-start 2100-02-29T14:37:40)
+set_tests_properties(building_clock_invalid_date PROPERTIES WILL_FAIL TRUE)
+add_test(NAME building_clock_conflicting_clocks COMMAND building_clock_viewer --live-clock --clock-start 2026-12-31T23:59:59)
+set_tests_properties(building_clock_conflicting_clocks PROPERTIES WILL_FAIL TRUE)
+add_test(NAME building_clock_calendar_capture COMMAND building_clock_viewer --clock-start 2024-02-28T23:59:59 --duration-ms 1000 --screenshot "${CMAKE_CURRENT_BINARY_DIR}/calendar.png")
+set_tests_properties(building_clock_calendar_capture PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" PASS_REGULAR_EXPRESSION "Clock: demo 2024-02-28")
+add_test(NAME building_clock_live_capture COMMAND building_clock_viewer --live-clock --duration-ms 0 --screenshot "${CMAKE_CURRENT_BINARY_DIR}/live.png")
+set_tests_properties(building_clock_live_capture PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" PASS_REGULAR_EXPRESSION "Clock: live")
 add_test(NAME building_clock_invalid_sequence_start COMMAND building_clock_viewer --sequence-start-ms 50)
 set_tests_properties(building_clock_invalid_sequence_start PROPERTIES WILL_FAIL TRUE ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/continuous_probe")

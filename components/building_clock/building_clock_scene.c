@@ -12,6 +12,11 @@ static bool world_counts_are_valid(const building_clock_world_t* world) {
 }
 
 static bool state_counts_are_valid(const building_clock_world_t* world, const building_clock_simulation_state_t* state) {
+    const building_clock_preparation_t* preparation = &state->preparation;
+    if (state->worker_count > BUILDING_CLOCK_MAX_WORKERS || preparation->hour > 23U || preparation->minute > 59U || preparation->prepared_mask > 15U || preparation->evacuating_mask > 15U ||
+        (preparation->added_hazard_mask & preparation->evacuating_mask) != preparation->added_hazard_mask || (preparation->positioned_worker_mask >> state->worker_count) != 0U) {
+        return false;
+    }
     const building_clock_accident_t* accident = &state->accident;
     if (accident->phase > BUILDING_CLOCK_ACCIDENT_AFTERMATH ||
         (accident->phase != BUILDING_CLOCK_ACCIDENT_IDLE &&

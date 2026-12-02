@@ -9,6 +9,7 @@
 #include "building_clock_world_selection.h"
 #include "glcdfont_5x7.h"
 
+#include "building_clock_clock.h"
 #include <inttypes.h>
 #include <png.h>
 #include <stdbool.h>
@@ -52,6 +53,7 @@ typedef struct {
     building_clock_world_t world;
     building_clock_world_selection_result_t selection;
     building_clock_simulation_t simulation;
+    building_clock_clock_t clock;
     building_clock_scene_snapshot_t scene;
     viewer_overlays_t overlays;
     bool paused;
@@ -61,11 +63,14 @@ typedef struct {
     bool force_animals;
     bool no_animals;
     bool no_accidents;
+    bool live_clock;
+    bool has_clock_start;
+    bool no_preparation;
+    building_clock_local_time_t clock_start;
     building_clock_afterlife_t afterlife;
     uint32_t interrupt_at_ms;
     bool interrupt_done;
     uint64_t next_job_refresh_ms;
-    uint64_t next_minute_ms;
 } viewer_t;
 
 static const SDL_Color COLOR_BACKGROUND = {7, 8, 13, 255};
@@ -487,8 +492,9 @@ static void draw_section_at_position(SDL_Renderer* renderer, building_clock_rect
 static void draw_structure(SDL_Renderer* renderer, building_clock_rect_t envelope, const building_clock_digit_structure_t* structure, bool incoming) {
     for (uint8_t index = 0U; index < structure->section_count; index++) {
         const building_clock_section_state_t* section = &structure->sections[index];
-        if (section->status == BUILDING_CLOCK_SECTION_ABSENT || section->status == BUILDING_CLOCK_SECTION_STAGED || section->status == BUILDING_CLOCK_SECTION_FALLING ||
-            section->status == BUILDING_CLOCK_SECTION_DEBRIS || (section->status == BUILDING_CLOCK_SECTION_IN_TRANSIT && section->progress_per_mille == 0U)) {
+        if (section->status == BUILDING_CLOCK_SECTION_ABSENT || (section->status == BUILDING_CLOCK_SECTION_STAGED && section->progress_per_mille == 0U) ||
+            section->status == BUILDING_CLOCK_SECTION_FALLING || section->status == BUILDING_CLOCK_SECTION_DEBRIS ||
+            (section->status == BUILDING_CLOCK_SECTION_IN_TRANSIT && section->progress_per_mille == 0U)) {
             continue;
         }
         SDL_Color color = COLOR_MASONRY;
@@ -2019,6 +2025,41 @@ static bool start_accident_fixture(viewer_t* viewer) {
     return false;
 }
 
+static bool host_offset(time_t utc, int32_t* offset) {
+    const struct tm* local = localtime(&utc);
+    if (local == NULL)
+        return false;
+    const building_clock_local_time_t civil = {
+        .date = {.year = (uint16_t)(local->tm_year + 1900), .month = (uint8_t)(local->tm_mon + 1), .day = (uint8_t)local->tm_mday},
+        .hour = (uint8_t)local->tm_hour,
+        .minute = (uint8_t)local->tm_min,
+        .second = (uint8_t)local->tm_sec,
+    };
+    int64_t epoch;
+    if (!building_clock_epoch_ms(&civil, 0, &epoch))
+        return false;
+    *offset = (int32_t)(epoch / 1000 - (int64_t)utc);
+    return true;
+}
+
+static bool sample_live_clock(viewer_t* viewer, bool force) {
+    struct timespec sample;
+    int32_t offset;
+    if (timespec_get(&sample, TIME_UTC) != TIME_UTC || !host_offset(sample.tv_sec, &offset))
+        return false;
+    const int64_t epoch = (int64_t)sample.tv_sec * 1000 + sample.tv_nsec / 1000000;
+    const int64_t difference = epoch - viewer->clock.utc_ms;
+    if (force || difference > 1000 || difference < -1000 || offset != viewer->clock.utc_offset_seconds) {
+        if (building_clock_clock_sync(&viewer->clock, &viewer->simulation, &viewer->world, epoch, offset) != BUILDING_CLOCK_SIMULATION_OK)
+            return false;
+    }
+    const int64_t boundary = (viewer->clock.utc_ms / 60000 + 1) * 60000;
+    int32_t next_offset;
+    if (host_offset((time_t)(boundary / 1000), &next_offset) && next_offset != viewer->clock.utc_offset_seconds)
+        (void)building_clock_clock_schedule_offset(&viewer->clock, boundary, next_offset);
+    return true;
+}
+
 static bool reset_viewer(viewer_t* viewer, bool select_world) {
     if (select_world) {
         viewer->selection = building_clock_select_world(&viewer->world, viewer->root_seed, viewer->generator_version);
@@ -2040,13 +2081,25 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
     uint8_t to_hour;
     uint8_t to_minute;
     scenario_times(viewer->scenario, &from_hour, &from_minute, &to_hour, &to_minute);
-    if (building_clock_simulation_set_time(&viewer->simulation, &viewer->world, from_hour, from_minute) != BUILDING_CLOCK_SIMULATION_OK) {
+    if (!viewer->live_clock && !viewer->has_clock_start && building_clock_simulation_set_time(&viewer->simulation, &viewer->world, from_hour, from_minute) != BUILDING_CLOCK_SIMULATION_OK) {
         return false;
     }
     viewer->simulation.state.date = (building_clock_date_t){.year = 1984U, .month = 10U, .day = 26U, .weekday = 5U};
     viewer->next_job_refresh_ms = viewer->scenario == SCENARIO_STABLE ? 5000U : 1000U;
-    viewer->next_minute_ms = 60000U;
-    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS && viewer->scenario != SCENARIO_ACCIDENT &&
+    memset(&viewer->clock, 0, sizeof(viewer->clock));
+    if (viewer->scenario == SCENARIO_UNFINISHED) {
+        const building_clock_local_time_t initial =
+            viewer->has_clock_start ? viewer->clock_start : (building_clock_local_time_t){.date = viewer->simulation.state.date, .hour = from_hour, .minute = from_minute};
+        int64_t epoch;
+        if (viewer->live_clock) {
+            if (!sample_live_clock(viewer, true))
+                return false;
+        } else if (!building_clock_epoch_ms(&initial, 0, &epoch) || building_clock_clock_sync(&viewer->clock, &viewer->simulation, &viewer->world, epoch, 0) != BUILDING_CLOCK_SIMULATION_OK) {
+            return false;
+        }
+        viewer->clock.preparation_enabled = !viewer->no_preparation;
+    }
+    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS && viewer->scenario != SCENARIO_ACCIDENT && viewer->scenario != SCENARIO_UNFINISHED &&
         building_clock_simulation_set_time(&viewer->simulation, &viewer->world, to_hour, to_minute) != BUILDING_CLOCK_SIMULATION_OK) {
         return false;
     }
@@ -2061,10 +2114,20 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
     printf("World seed=%016" PRIx64 " version=%" PRIu32 " attempt=%u topology=%s nodes=%u edges=%u%s\n", viewer->world.replay.root_seed, viewer->world.replay.generator_version,
            viewer->world.replay.generation_attempt, topology_name(viewer->world.topology_family), viewer->world.navigation.node_count, viewer->world.navigation.edge_count,
            viewer->selection.fallback_used ? " fallback" : "");
+    if (viewer->scenario == SCENARIO_UNFINISHED) {
+        building_clock_local_time_t now;
+        if (building_clock_local_time(viewer->clock.utc_ms, viewer->clock.utc_offset_seconds, &now))
+            printf("Clock: %s %04u-%02u-%02u %02u:%02u:%02u offset=%d seconds, advance preparation %s\n", viewer->live_clock ? "live" : "demo", now.date.year, now.date.month, now.date.day, now.hour,
+                   now.minute, now.second, viewer->clock.utc_offset_seconds, viewer->clock.preparation_enabled ? "on" : "off");
+    }
     return true;
 }
 
 static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
+    if (viewer->live_clock && !sample_live_clock(viewer, false)) {
+        fprintf(stderr, "Cannot sample live clock\n");
+        return;
+    }
     uint32_t remaining = elapsed_ms;
     while (remaining > 0U) {
         uint32_t delta = remaining > BUILDING_CLOCK_SIMULATION_MAX_STEP_MS ? BUILDING_CLOCK_SIMULATION_MAX_STEP_MS : remaining;
@@ -2073,7 +2136,8 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
         }
         const uint8_t accident_phase = viewer->simulation.state.accident.phase;
         const uint32_t replacements = viewer->simulation.state.accident.replacements;
-        const building_clock_simulation_step_result_t result = building_clock_simulation_step(&viewer->simulation, &viewer->world, delta);
+        const building_clock_simulation_step_result_t result = viewer->scenario == SCENARIO_UNFINISHED ? building_clock_clock_step(&viewer->clock, &viewer->simulation, &viewer->world, delta)
+                                                                                                       : building_clock_simulation_step(&viewer->simulation, &viewer->world, delta);
         if (viewer->scenario == SCENARIO_ACCIDENT && (accident_phase != viewer->simulation.state.accident.phase || replacements != viewer->simulation.state.accident.replacements)) {
             const building_clock_accident_t* a = &viewer->simulation.state.accident;
             printf("Accident: ms=%u phase=%u worker=%u at=%d,%d impact=%d,%d impact-ms=%u fall-ms=%u fate=%s replacements=%u\n", a->elapsed_ms, a->phase, a->worker_id,
@@ -2085,13 +2149,12 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
         }
         remaining -= result.processed_ms;
         const bool interrupt = viewer->interrupt_at_ms > 0U && !viewer->interrupt_done && viewer->simulation.state.elapsed_ms >= viewer->interrupt_at_ms;
-        const bool minute_due = viewer->scenario == SCENARIO_UNFINISHED && viewer->simulation.state.elapsed_ms >= viewer->next_minute_ms;
-        if (interrupt || minute_due) {
+        if (interrupt) {
             const uint16_t minutes = (uint16_t)(((uint16_t)viewer->simulation.state.target_hour * 60U + viewer->simulation.state.target_minute + 1U) % 1440U);
-            (void)building_clock_simulation_set_time(&viewer->simulation, &viewer->world, (uint8_t)(minutes / 60U), (uint8_t)(minutes % 60U));
-            if (minute_due) {
-                viewer->next_minute_ms += 60000U;
-            }
+            if (viewer->scenario == SCENARIO_UNFINISHED)
+                (void)building_clock_clock_sync(&viewer->clock, &viewer->simulation, &viewer->world, viewer->clock.utc_ms + 60000, viewer->clock.utc_offset_seconds);
+            else
+                (void)building_clock_simulation_set_time(&viewer->simulation, &viewer->world, (uint8_t)(minutes / 60U), (uint8_t)(minutes % 60U));
             viewer->interrupt_done = viewer->interrupt_done || interrupt;
         }
         if (viewer->simulation.state.elapsed_ms >= viewer->next_job_refresh_ms) {
@@ -2164,9 +2227,10 @@ static void save_interactive_screenshot(SDL_Surface* surface) {
 }
 
 static void print_controls(void) {
-    puts("Controls: SPACE pause | . / RIGHT step 50ms | R replay | N next seed");
+    puts("Controls: SPACE pause | . / RIGHT step 50ms | R replay (demo) / resample (live) | N next seed");
     puts("          0 stable | 1 14:37->14:38 | 2 14:59->15:00 | 3 23:59->00:00");
     puts("          4 continuous: advance minute every 60 simulated seconds, even if unfinished | M next minute now");
+    puts("          Continuous mode prepares from second 40; demolition waits for the minute boundary");
     puts("          C restart cat-and-mouse story now (no worker resources reserved)");
     puts("          A request a safe off-duty worker accident (refused during construction)");
     puts("          TAB status | V navigation | I node IDs | L locations | H hazards | W worker routes | D digit areas");
@@ -2182,6 +2246,9 @@ static void print_help(const char* program) {
     puts("  --afterlife NAME           auto (default), heaven or hell for accident tests");
     puts("  --no-accidents             Disable automatic accidents (test trigger still works)");
     puts("  --no-crane                 Disable new crane dispatch for manual-only comparison");
+    puts("  --live-clock               Continuous mode using host UTC and local calendar/timezone (not deterministic)");
+    puts("  --clock-start DATE          Continuous demo start, e.g. 2026-12-31T23:59:35 (UTC)");
+    puts("  --no-preparation            Continuous-mode A/B: disable minute-ahead staging/evacuation");
     puts("  --cat-mouse                Trigger one story immediately in any scenario/replay");
     puts("  --no-animals               Disable automatic incidental stories for comparisons");
     puts("  --animal-check             Render and check one complete cat-and-mouse story");
@@ -2237,6 +2304,8 @@ static void handle_key(viewer_t* viewer, SDL_Surface* surface, SDL_Keycode key) 
     case SDLK_2:
     case SDLK_3:
     case SDLK_4:
+        viewer->live_clock = false;
+        viewer->has_clock_start = false;
         viewer->scenario = key == SDLK_4 ? SCENARIO_UNFINISHED : (key == SDLK_0 ? SCENARIO_STABLE : (key == SDLK_1 ? SCENARIO_SINGLE : (key == SDLK_2 ? SCENARIO_ROLLOVER : SCENARIO_MIDNIGHT)));
         (void)reset_viewer(viewer, false);
         break;
@@ -2245,7 +2314,12 @@ static void handle_key(viewer_t* viewer, SDL_Surface* surface, SDL_Keycode key) 
         break;
     case SDLK_m: {
         const uint16_t minutes = (uint16_t)(((uint16_t)viewer->simulation.state.target_hour * 60U + viewer->simulation.state.target_minute + 1U) % 1440U);
-        (void)building_clock_simulation_set_time(&viewer->simulation, &viewer->world, (uint8_t)(minutes / 60U), (uint8_t)(minutes % 60U));
+        if (viewer->scenario == SCENARIO_UNFINISHED) {
+            viewer->live_clock = false;
+            (void)building_clock_clock_sync(&viewer->clock, &viewer->simulation, &viewer->world, viewer->clock.utc_ms + 60000, viewer->clock.utc_offset_seconds);
+        } else {
+            (void)building_clock_simulation_set_time(&viewer->simulation, &viewer->world, (uint8_t)(minutes / 60U), (uint8_t)(minutes % 60U));
+        }
         break;
     }
     case SDLK_i:
@@ -2270,7 +2344,7 @@ static void handle_key(viewer_t* viewer, SDL_Surface* surface, SDL_Keycode key) 
     case SDLK_PLUS:
     case SDLK_EQUALS:
     case SDLK_KP_PLUS:
-        if (viewer->speed < 8U) {
+        if (!viewer->live_clock && viewer->speed < 8U) {
             viewer->speed *= 2U;
         }
         break;
@@ -2529,6 +2603,26 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(argv[argument], "--no-crane") == 0) {
             viewer.manual_crane = true;
+        } else if (strcmp(argv[argument], "--live-clock") == 0) {
+            viewer.live_clock = true;
+            viewer.scenario = SCENARIO_UNFINISHED;
+        } else if (strcmp(argv[argument], "--no-preparation") == 0) {
+            viewer.no_preparation = true;
+        } else if (strcmp(argv[argument], "--clock-start") == 0 && argument + 1 < argc) {
+            unsigned year, month, day, hour, minute, second;
+            char extra;
+            if (sscanf(argv[++argument], "%4u-%2u-%2uT%2u:%2u:%2u%c", &year, &month, &day, &hour, &minute, &second, &extra) != 6) {
+                fprintf(stderr, "Invalid clock start: use YYYY-MM-DDTHH:MM:SS\n");
+                return 2;
+            }
+            viewer.clock_start = (building_clock_local_time_t){
+                .date = {.year = (uint16_t)year, .month = (uint8_t)month, .day = (uint8_t)day}, .hour = (uint8_t)hour, .minute = (uint8_t)minute, .second = (uint8_t)second};
+            int64_t epoch;
+            if (!building_clock_epoch_ms(&viewer.clock_start, 0, &epoch)) {
+                fprintf(stderr, "Clock start is not a valid Gregorian date/time\n");
+                return 2;
+            }
+            viewer.has_clock_start = true;
         } else if (strcmp(argv[argument], "--cat-mouse") == 0) {
             viewer.force_animals = true;
         } else if (strcmp(argv[argument], "--no-animals") == 0) {
@@ -2581,6 +2675,12 @@ int main(int argc, char** argv) {
     }
     if (diagnostic_count > 0U) {
         return run_diagnostics(diagnostic_count);
+    }
+    if (viewer.live_clock || viewer.has_clock_start)
+        viewer.scenario = SCENARIO_UNFINISHED;
+    if (viewer.live_clock && viewer.has_clock_start) {
+        fprintf(stderr, "Choose --live-clock or --clock-start, not both\n");
+        return 2;
     }
     if (viewer.no_animals && (viewer.force_animals || viewer.scenario == SCENARIO_ANIMALS)) {
         fprintf(stderr, "--no-animals cannot be combined with an immediate animal story\n");

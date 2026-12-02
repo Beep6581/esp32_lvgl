@@ -26,6 +26,10 @@
 #define CRANE_MINIMUM_SAVING_MS 1200U
 
 static const building_clock_transition_pacing_t s_default_transition_pacing = {
+    .advance_preparation_ms = 20000U,
+    .advance_evacuation_check_ms = 1000U,
+    .advance_sections_per_digit = BUILDING_CLOCK_MAX_DIGIT_SECTIONS,
+    .advance_clearers = 2U,
     .preparation_ms = 500U,
     .minimum_evacuation_ms = 250U,
     .evacuation_margin_ms = 500U,
@@ -72,6 +76,8 @@ static bool choose_crane_delivery(building_clock_simulation_t* simulation, const
 static bool begin_crane_action(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id);
 static void advance_cranes(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms);
 static bool bay_has_cart_access(const building_clock_world_t* world, uint8_t bay);
+static void advance_preparation(building_clock_simulation_t* simulation, const building_clock_world_t* world);
+static void deactivate_digit_hazard(building_clock_simulation_t* simulation, uint8_t digit_id);
 
 static void park_worker_cart(building_clock_simulation_t* simulation, uint8_t worker_id) {
     for (uint8_t id = 0U; id < simulation->state.cart_count; id++) {
@@ -101,8 +107,9 @@ static bool world_is_usable(const building_clock_world_t* world) {
 }
 
 static bool pacing_is_usable(const building_clock_transition_pacing_t* pacing) {
-    return pacing->crane_attach_action_ms > 0U && pacing->crane_attach_action_ms <= UINT16_MAX && pacing->section_failure_interval_ms > 0U && pacing->falling_section_ms > 0U &&
-           pacing->debris_clear_action_ms > 0U && pacing->section_place_action_ms > 0U && pacing->section_secure_action_ms > 0U && pacing->finishing_action_ms > 0U;
+    return pacing->advance_preparation_ms <= 60000U && pacing->advance_evacuation_check_ms > 0U && pacing->advance_clearers <= BUILDING_CLOCK_MAX_WORKERS && pacing->crane_attach_action_ms > 0U &&
+           pacing->crane_attach_action_ms <= UINT16_MAX && pacing->section_failure_interval_ms > 0U && pacing->falling_section_ms > 0U && pacing->debris_clear_action_ms > 0U &&
+           pacing->section_place_action_ms > 0U && pacing->section_secure_action_ms > 0U && pacing->finishing_action_ms > 0U;
 }
 
 static void record_site_event(building_clock_simulation_t* simulation, building_clock_site_event_kind_t kind, building_clock_point_t position, uint8_t digit_id) {
@@ -886,10 +893,11 @@ static void cancel_job_internal(building_clock_simulation_t* simulation, const b
     bool receiver_finishing_edge = false;
     if (worker_id < simulation->state.worker_count && simulation->state.workers[worker_id].current_job_id == job_id) {
         building_clock_worker_t* worker = &simulation->state.workers[worker_id];
-        receiver_finishing_edge = job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL &&
-                                  (job->required_machinery_kind == BUILDING_CLOCK_MACHINERY_CRANE ||
-                                   (job->subject.object_id < BUILDING_CLOCK_MAX_LOADS && simulation->state.loads[job->subject.object_id].status == BUILDING_CLOCK_LOAD_LANDED)) &&
-                                  worker->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID;
+        receiver_finishing_edge = worker->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID &&
+                                  ((interrupted_by_transition && !point_in_active_hazard(simulation, worker->position)) ||
+                                   (job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL &&
+                                    (job->required_machinery_kind == BUILDING_CLOCK_MACHINERY_CRANE ||
+                                     (job->subject.object_id < BUILDING_CLOCK_MAX_LOADS && simulation->state.loads[job->subject.object_id].status == BUILDING_CLOCK_LOAD_LANDED))));
         if (receiver_finishing_edge) {
             worker->recovery_recalled = true;
         } else {
@@ -1058,6 +1066,10 @@ static uint32_t local_release_ms(const building_clock_simulation_t* simulation, 
 
 static bool assign_job(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id) {
     building_clock_worker_t* worker = &simulation->state.workers[worker_id];
+    if (simulation->state.preparation.active && !building_clock_simulation_transition_active(simulation) &&
+        (simulation->state.preparation.positioned_worker_mask & (uint16_t)(1U << worker_id)) != 0U) {
+        return false;
+    }
     uint8_t best_job_id = BUILDING_CLOCK_INVALID_ID;
     uint32_t best_cost = UINT32_MAX;
     building_clock_route_t best_route;
@@ -1106,7 +1118,9 @@ static bool assign_job(building_clock_simulation_t* simulation, const building_c
         bool nearer_available = false;
         for (uint8_t other_id = 0U; other_id < simulation->state.worker_count; other_id++) {
             const building_clock_worker_t* other = &simulation->state.workers[other_id];
-            if (other_id == worker_id || !worker_can_do_job(other, job, simulation->state.elapsed_ms)) {
+            if (other_id == worker_id || !worker_can_do_job(other, job, simulation->state.elapsed_ms) ||
+                (simulation->state.preparation.active && !building_clock_simulation_transition_active(simulation) &&
+                 (simulation->state.preparation.positioned_worker_mask & (uint16_t)(1U << other_id)) != 0U)) {
                 continue;
             }
             uint32_t release_ms = 0U;
@@ -1211,7 +1225,8 @@ static void apply_job_completion(building_clock_simulation_t* simulation, const 
                 continue;
             }
             building_clock_load_t* load = &simulation->state.loads[load_ids[index]];
-            load->status = BUILDING_CLOCK_LOAD_STAGED;
+            const bool assigned = load->digit_id < BUILDING_CLOCK_DIGIT_COUNT && load->section_id < simulation->state.digits[load->digit_id].incoming.section_count;
+            load->status = assigned ? BUILDING_CLOCK_LOAD_STAGED : BUILDING_CLOCK_LOAD_LANDED;
             load->carrier_worker_id = BUILDING_CLOCK_INVALID_ID;
             load->companion_load_id = BUILDING_CLOCK_INVALID_ID;
             load->machinery_kind = BUILDING_CLOCK_MACHINERY_NONE;
@@ -1219,8 +1234,10 @@ static void apply_job_completion(building_clock_simulation_t* simulation, const 
             load->position = simulation->state.workers[job->reserved_worker_id].position;
             load->position.x = (int16_t)(load->position.x + (index == 0U ? -3 : 4));
             load->position.y -= 7;
-            simulation->state.digits[load->digit_id].incoming.sections[load->section_id].status = BUILDING_CLOCK_SECTION_STAGED;
-            simulation->state.staging_inventory[load->location_id].quantity[BUILDING_CLOCK_MATERIAL_STRUCTURAL_SECTION]++;
+            if (assigned) {
+                simulation->state.digits[load->digit_id].incoming.sections[load->section_id].status = BUILDING_CLOCK_SECTION_STAGED;
+                simulation->state.staging_inventory[load->location_id].quantity[BUILDING_CLOCK_MATERIAL_STRUCTURAL_SECTION]++;
+            }
             simulation->metrics.sections_staged++;
             simulation->metrics.crane_kits_delivered += landed ? 1U : 0U;
         }
@@ -1331,7 +1348,12 @@ static bool begin_rope_work(building_clock_simulation_t* simulation, const build
     memset(&worker->rope, 0, sizeof(worker->rope));
     worker->rope.phase = BUILDING_CLOCK_ROPE_ALIGN;
     worker->rope.anchor = worker->position;
-    worker->rope.work_position = building_clock_rect_center(bricks[0]);
+    const uint16_t installed = simulation->state.digits[job->subject.digit_id].incoming.sections[job->subject.section_id].progress_per_mille;
+    worker->rope.brick_index = (uint8_t)((uint32_t)count * installed / 1000U);
+    if (worker->rope.brick_index >= count) {
+        worker->rope.brick_index = (uint8_t)(count - 1U);
+    }
+    worker->rope.work_position = building_clock_rect_center(bricks[worker->rope.brick_index]);
     worker->rope.platform_id = platform;
     worker->rope.work_position.y += 8;
     (void)building_clock_navigation_release_node(world, &simulation->navigation, worker->current_node_id, worker_id);
@@ -1806,7 +1828,10 @@ static uint32_t advance_action(building_clock_simulation_t* simulation, const bu
         job->subject.section_id < simulation->state.digits[job->subject.digit_id].incoming.section_count) {
         building_clock_load_t* load = find_section_load(simulation, job->subject.digit_id, job->subject.section_id);
         if (load != NULL && job->target_node_id < world->navigation.node_count) {
-            const uint32_t progress = (uint32_t)(((uint64_t)worker->state_elapsed_ms * 1000U) / duration);
+            uint32_t progress = (uint32_t)(((uint64_t)worker->state_elapsed_ms * 1000U) / duration);
+            const uint16_t installed = simulation->state.digits[job->subject.digit_id].incoming.sections[job->subject.section_id].progress_per_mille;
+            if (progress < installed)
+                progress = installed;
             load->placement_progress_per_mille = (uint16_t)progress;
             load->position = worker->position;
             load->position.y = (int16_t)(load->position.y - 9);
@@ -2153,6 +2178,10 @@ static void advance_worker(building_clock_simulation_t* simulation, const buildi
             return;
         }
         if (worker->current_job_id == BUILDING_CLOCK_INVALID_ID && worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_NONE) {
+            if (simulation->state.preparation.active && (simulation->state.preparation.positioned_worker_mask & (uint16_t)(1U << worker_id)) != 0U) {
+                worker->state = BUILDING_CLOCK_WORKER_WATCH;
+                return; /* Keep the advance clearing crew near its real work front. */
+            }
             if (simulation->state.clock_initialized && !building_clock_simulation_transition_active(simulation) && worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE &&
                 choose_platform_activity_position(simulation, world, worker_id)) {
                 /* A returning round may share a broad graph anchor with a
@@ -2485,6 +2514,9 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
     if (hour > 23U || minute > 59U) {
         return BUILDING_CLOCK_SIMULATION_INVALID_TIME;
     }
+    if (simulation->state.preparation.active && (simulation->state.preparation.hour != hour || simulation->state.preparation.minute != minute)) {
+        building_clock_simulation_cancel_forecast(simulation, world);
+    }
 
     const uint8_t numerals[BUILDING_CLOCK_DIGIT_COUNT] = {
         (uint8_t)(hour / 10U),
@@ -2534,17 +2566,49 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
             continue;
         }
         changed_mask |= (uint8_t)(1U << digit);
+        const bool prepared =
+            (simulation->state.preparation.prepared_mask & (uint8_t)(1U << digit)) != 0U && state->lifecycle == BUILDING_CLOCK_DIGIT_STABLE && state->incoming.numeral == numerals[digit];
         /* Snapshot before cancellation returns in-transit loads to staging. */
         building_clock_digit_structure_t physical = state->incoming;
         const bool rebuilding = state->lifecycle >= BUILDING_CLOCK_DIGIT_CLEARING;
         for (uint8_t job_id = 0U; job_id < BUILDING_CLOCK_MAX_JOBS; job_id++) {
             building_clock_job_t* job = &simulation->state.jobs[job_id];
-            if (job->subject.kind != BUILDING_CLOCK_JOB_SUBJECT_NONE && job->subject.digit_id == digit &&
+            if (!prepared && job->subject.kind != BUILDING_CLOCK_JOB_SUBJECT_NONE && job->subject.digit_id == digit &&
                 (job->status == BUILDING_CLOCK_JOB_ACTIVE || job->status == BUILDING_CLOCK_JOB_PENDING || job->status == BUILDING_CLOCK_JOB_RESERVED || job->status == BUILDING_CLOCK_JOB_BLOCKED)) {
+                if (job->kind == BUILDING_CLOCK_JOB_CLEAR_DEBRIS) {
+                    continue; /* Real rubble remains real work after a time correction. */
+                }
+                building_clock_load_t* cargo = NULL;
+                if (job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL && job->required_machinery_kind != BUILDING_CLOCK_MACHINERY_CRANE && job->subject.object_id < BUILDING_CLOCK_MAX_LOADS &&
+                    simulation->state.loads[job->subject.object_id].machinery_kind != BUILDING_CLOCK_MACHINERY_CRANE) {
+                    cargo = &simulation->state.loads[job->subject.object_id];
+                } else if (job->kind == BUILDING_CLOCK_JOB_PLACE_SECTION && job->reserved_worker_id < simulation->state.worker_count) {
+                    const building_clock_worker_t* carrier = &simulation->state.workers[job->reserved_worker_id];
+                    if (carrier->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID && carrier->carried_load_id < BUILDING_CLOCK_MAX_LOADS) {
+                        cargo = &simulation->state.loads[carrier->carried_load_id];
+                        job->kind = BUILDING_CLOCK_JOB_STAGE_MATERIAL;
+                        job->subject.kind = BUILDING_CLOCK_JOB_SUBJECT_LOAD;
+                        job->subject.object_id = carrier->carried_load_id;
+                        job->action_duration_ms = simulation->pacing.staging_action_ms;
+                        job->source_action_complete = true;
+                    }
+                }
+                if (cargo != NULL) {
+                    const uint8_t ids[2] = {job->subject.object_id, cargo->companion_load_id};
+                    for (uint8_t i = 0U; i < 2U; i++) {
+                        if (ids[i] < BUILDING_CLOCK_MAX_LOADS) {
+                            simulation->state.loads[ids[i]].digit_id = BUILDING_CLOCK_INVALID_ID;
+                            simulation->state.loads[ids[i]].section_id = BUILDING_CLOCK_INVALID_ID;
+                        }
+                    }
+                    job->subject.digit_id = BUILDING_CLOCK_INVALID_ID;
+                    job->subject.section_id = BUILDING_CLOCK_INVALID_ID;
+                    continue; /* Deliver obsolete kits to their real supported cache. */
+                }
                 cancel_job_internal(simulation, world, job_id, false, true);
             }
         }
-        for (uint8_t section = 0U; section < state->incoming.section_count; section++) {
+        for (uint8_t section = 0U; !prepared && section < state->incoming.section_count; section++) {
             building_clock_load_t* load = find_section_load(simulation, digit, section);
             if (load != NULL && load->status == BUILDING_CLOCK_LOAD_STAGED && load->location_id < world->staging_area_count &&
                 simulation->state.staging_inventory[load->location_id].quantity[BUILDING_CLOCK_MATERIAL_STRUCTURAL_SECTION] > 0U) {
@@ -2556,8 +2620,7 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
             for (uint8_t section = 0U; section < physical.section_count; section++) {
                 building_clock_section_state_t* piece = &physical.sections[section];
                 piece->assigned_job_id = BUILDING_CLOCK_INVALID_ID;
-                const bool present = piece->status == BUILDING_CLOCK_SECTION_PLACED || piece->status == BUILDING_CLOCK_SECTION_SECURED ||
-                                     (piece->status == BUILDING_CLOCK_SECTION_IN_TRANSIT && piece->progress_per_mille > 0U);
+                const bool present = piece->status == BUILDING_CLOCK_SECTION_PLACED || piece->status == BUILDING_CLOCK_SECTION_SECURED || piece->progress_per_mille > 0U;
                 piece->status = present ? BUILDING_CLOCK_SECTION_SECURED : BUILDING_CLOCK_SECTION_DEBRIS;
             }
             state->outgoing = physical;
@@ -2572,7 +2635,9 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
         }
         state->finishing_job_id = BUILDING_CLOCK_INVALID_ID;
         state->finishing_complete = false;
-        initialize_digit_structure(&state->incoming, numerals[digit], BUILDING_CLOCK_SECTION_ABSENT);
+        if (!prepared) {
+            initialize_digit_structure(&state->incoming, numerals[digit], BUILDING_CLOCK_SECTION_ABSENT);
+        }
         state->permanent_rope_access_checked = false;
         state->permanent_rope_access_ready = false;
         state->reconstruction_elapsed_ms = 0U;
@@ -2598,7 +2663,64 @@ building_clock_simulation_status_t building_clock_simulation_set_time(building_c
         simulation->metrics.clock_changes_started++;
         simulation->metrics.digits_changed += changed_count;
     }
+    memset(&simulation->state.preparation, 0, sizeof(simulation->state.preparation));
     return BUILDING_CLOCK_SIMULATION_OK;
+}
+
+building_clock_simulation_status_t building_clock_simulation_forecast(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t hour, uint8_t minute,
+                                                                      uint64_t boundary_elapsed_ms) {
+    if (simulation == NULL || world == NULL) {
+        return BUILDING_CLOCK_SIMULATION_INVALID_ARGUMENT;
+    }
+    if (!simulation->state.clock_initialized || hour > 23U || minute > 59U || boundary_elapsed_ms <= simulation->state.elapsed_ms) {
+        return BUILDING_CLOCK_SIMULATION_INVALID_TIME;
+    }
+    if (!world_is_usable(world))
+        return BUILDING_CLOCK_SIMULATION_INVALID_WORLD;
+    building_clock_preparation_t* forecast = &simulation->state.preparation;
+    if (forecast->active && forecast->hour == hour && forecast->minute == minute && forecast->boundary_elapsed_ms == boundary_elapsed_ms) {
+        return BUILDING_CLOCK_SIMULATION_OK;
+    }
+    building_clock_simulation_cancel_forecast(simulation, world);
+    *forecast = (building_clock_preparation_t){.active = true, .hour = hour, .minute = minute, .boundary_elapsed_ms = boundary_elapsed_ms};
+    return BUILDING_CLOCK_SIMULATION_OK;
+}
+
+void building_clock_simulation_cancel_forecast(building_clock_simulation_t* simulation, const building_clock_world_t* world) {
+    if (simulation == NULL || world == NULL || !simulation->state.preparation.active) {
+        return;
+    }
+    const uint8_t mask = simulation->state.preparation.prepared_mask;
+    /* Finish deliveries at their actual supported caches rather than deleting
+     * carried kits on an NTP correction. Detached stock is reusable in place. */
+    for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_LOADS; id++) {
+        building_clock_load_t* load = &simulation->state.loads[id];
+        if (load->status == BUILDING_CLOCK_LOAD_UNUSED || load->digit_id >= BUILDING_CLOCK_DIGIT_COUNT || (mask & (uint8_t)(1U << load->digit_id)) == 0U) {
+            continue;
+        }
+        if (load->status == BUILDING_CLOCK_LOAD_STAGED) {
+            simulation->state.staging_inventory[load->location_id].quantity[BUILDING_CLOCK_MATERIAL_STRUCTURAL_SECTION]--;
+            load->status = BUILDING_CLOCK_LOAD_LANDED;
+        }
+        load->digit_id = BUILDING_CLOCK_INVALID_ID;
+        load->section_id = BUILDING_CLOCK_INVALID_ID;
+    }
+    for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_JOBS; id++) {
+        building_clock_job_t* job = &simulation->state.jobs[id];
+        if (job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL && job->subject.digit_id < BUILDING_CLOCK_DIGIT_COUNT && (mask & (uint8_t)(1U << job->subject.digit_id)) != 0U) {
+            job->subject.digit_id = BUILDING_CLOCK_INVALID_ID;
+            job->subject.section_id = BUILDING_CLOCK_INVALID_ID;
+        }
+    }
+    for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
+        if ((mask & (uint8_t)(1U << digit)) != 0U) {
+            initialize_digit_structure(&simulation->state.digits[digit].incoming, simulation->state.digits[digit].target_digit, BUILDING_CLOCK_SECTION_ABSENT);
+        }
+        if ((simulation->state.preparation.added_hazard_mask & (uint8_t)(1U << digit)) != 0U) {
+            deactivate_digit_hazard(simulation, digit);
+        }
+    }
+    memset(&simulation->state.preparation, 0, sizeof(simulation->state.preparation));
 }
 
 static bool digit_hazard_is_active(const building_clock_simulation_t* simulation, uint8_t digit_id) {
@@ -3185,7 +3307,9 @@ static bool choose_crane_delivery(building_clock_simulation_t* simulation, const
                 building_clock_load_t* load = &simulation->state.loads[ids[slot]];
                 load->machinery_kind = BUILDING_CLOCK_MACHINERY_CRANE;
                 load->machinery_id = id;
-                simulation->state.digits[load->digit_id].incoming.sections[load->section_id].assigned_job_id = delivery_job;
+                if (load->digit_id < BUILDING_CLOCK_DIGIT_COUNT) {
+                    simulation->state.digits[load->digit_id].incoming.sections[load->section_id].assigned_job_id = delivery_job;
+                }
             }
         }
         job->kind = BUILDING_CLOCK_JOB_OPERATE_CRANE;
@@ -3485,7 +3609,7 @@ static bool stage_section_load(building_clock_simulation_t* simulation, const bu
     }
     uint8_t projects = 0U;
     for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
-        if (simulation->state.digits[digit].lifecycle != BUILDING_CLOCK_DIGIT_STABLE) {
+        if (simulation->state.digits[digit].lifecycle != BUILDING_CLOCK_DIGIT_STABLE || (simulation->state.preparation.prepared_mask & (uint8_t)(1U << digit)) != 0U) {
             projects++;
         }
     }
@@ -3502,6 +3626,16 @@ static bool stage_section_load(building_clock_simulation_t* simulation, const bu
     for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_LOADS; id++) {
         building_clock_load_t* load = &simulation->state.loads[id];
         if (load->status != BUILDING_CLOCK_LOAD_LANDED || load->digit_id != BUILDING_CLOCK_INVALID_ID) {
+            continue;
+        }
+        bool delivery_live = false;
+        for (uint8_t j = 0U; j < BUILDING_CLOCK_MAX_JOBS; j++) {
+            const building_clock_job_t* existing = &simulation->state.jobs[j];
+            const uint8_t first = existing->subject.object_id;
+            delivery_live |= job_is_live(existing) && existing->subject.kind == BUILDING_CLOCK_JOB_SUBJECT_LOAD && first < BUILDING_CLOCK_MAX_LOADS &&
+                             (first == id || simulation->state.loads[first].companion_load_id == id);
+        }
+        if (delivery_live) {
             continue;
         }
         const building_clock_job_subject_t subject = {.kind = BUILDING_CLOCK_JOB_SUBJECT_LOAD, .object_id = id, .digit_id = digit_id, .section_id = section_id};
@@ -3527,9 +3661,10 @@ static bool stage_section_load(building_clock_simulation_t* simulation, const bu
             continue;
         }
         uint8_t source_node = world->staging_areas[staging_id].access_node_id;
-        const uint8_t work_node = section_target_node(world, digit_id, simulation->state.digits[digit_id].target_digit, section->kind);
+        const uint8_t numeral = simulation->state.digits[digit_id].incoming.numeral;
+        const uint8_t work_node = section_target_node(world, digit_id, numeral, section->kind);
         building_clock_rect_t bricks[BUILDING_CLOCK_MAX_VISIBLE_BRICKS_PER_SECTION];
-        const uint8_t brick_count = building_clock_section_visible_bricks(world->digit_work_areas[digit_id].envelope, simulation->state.digits[digit_id].target_digit, section->kind, bricks);
+        const uint8_t brick_count = building_clock_section_visible_bricks(world->digit_work_areas[digit_id].envelope, numeral, section->kind, bricks);
         /* Couriers deliver to the roof, not back to the base of a ladder that
          * every builder would then have to descend and climb for each section. */
         if (rope_platform(world, work_node, bricks, brick_count) != BUILDING_CLOCK_INVALID_ID) {
@@ -3814,9 +3949,67 @@ static void recycle_finished_transition_jobs(building_clock_simulation_t* simula
     }
 }
 
+static void advance_preparation(building_clock_simulation_t* simulation, const building_clock_world_t* world) {
+    building_clock_preparation_t* forecast = &simulation->state.preparation;
+    if (!forecast->active) {
+        return;
+    }
+    if (simulation->state.elapsed_ms >= forecast->boundary_elapsed_ms) {
+        (void)building_clock_simulation_set_time(simulation, world, forecast->hour, forecast->minute);
+        return;
+    }
+    const uint8_t numerals[4] = {(uint8_t)(forecast->hour / 10U), (uint8_t)(forecast->hour % 10U), (uint8_t)(forecast->minute / 10U), (uint8_t)(forecast->minute % 10U)};
+    for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
+        building_clock_digit_state_t* state = &simulation->state.digits[digit];
+        const uint8_t bit = (uint8_t)(1U << digit);
+        if (state->target_digit != numerals[digit] && state->lifecycle == BUILDING_CLOCK_DIGIT_STABLE && (forecast->prepared_mask & bit) == 0U) {
+            initialize_digit_structure(&state->incoming, numerals[digit], BUILDING_CLOCK_SECTION_ABSENT);
+            state->permanent_rope_access_checked = false;
+            state->permanent_rope_access_ready = false;
+            forecast->prepared_mask |= bit;
+        }
+    }
+    if (simulation->state.elapsed_ms < forecast->next_evacuation_check_ms) {
+        return;
+    }
+    forecast->next_evacuation_check_ms = simulation->state.elapsed_ms + simulation->pacing.advance_evacuation_check_ms;
+    uint32_t lead = 0U;
+    if (building_clock_simulation_required_transition_lead(simulation, world, forecast->hour, forecast->minute, &lead) != BUILDING_CLOCK_SIMULATION_OK ||
+        forecast->boundary_elapsed_ms - simulation->state.elapsed_ms > (uint64_t)lead + simulation->pacing.advance_evacuation_check_ms) {
+        return;
+    }
+    for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
+        const uint8_t bit = (uint8_t)(1U << digit);
+        if (simulation->state.digits[digit].target_digit == numerals[digit] || (forecast->evacuating_mask & bit) != 0U) {
+            continue;
+        }
+        forecast->evacuating_mask |= bit;
+        if (!digit_hazard_is_active(simulation, digit) && activate_digit_hazard(simulation, world, digit)) {
+            forecast->added_hazard_mask |= bit;
+        }
+        for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_JOBS; id++) {
+            const building_clock_job_t* job = &simulation->state.jobs[id];
+            if (job_is_live(job) && job->subject.digit_id == digit &&
+                (job->kind == BUILDING_CLOCK_JOB_PLACE_SECTION || job->kind == BUILDING_CLOCK_JOB_SECURE_SECTION || job->kind == BUILDING_CLOCK_JOB_INSPECT)) {
+                cancel_job_internal(simulation, world, id, true, true);
+            }
+        }
+    }
+}
+
 static void advance_digit_lifecycles(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms) {
     for (uint8_t digit_id = 0U; digit_id < BUILDING_CLOCK_DIGIT_COUNT; digit_id++) {
         building_clock_digit_state_t* digit = &simulation->state.digits[digit_id];
+        if ((simulation->state.preparation.evacuating_mask & (uint8_t)(1U << digit_id)) != 0U) {
+            continue; /* Existing masonry remains; only safety/supply may run. */
+        }
+        if ((simulation->state.preparation.prepared_mask & (uint8_t)(1U << digit_id)) != 0U) {
+            /* Prepare real kits within the shared pool. The separate ground
+             * crew reservation keeps nearby clearers available at rollover. */
+            for (uint8_t section = 0U; section < digit->incoming.section_count && section < simulation->pacing.advance_sections_per_digit; section++) {
+                (void)stage_section_load(simulation, world, digit_id, section);
+            }
+        }
         if (digit->lifecycle >= BUILDING_CLOCK_DIGIT_CLEARING && digit->lifecycle <= BUILDING_CLOCK_DIGIT_COMPLETE) {
             digit->reconstruction_elapsed_ms += elapsed_ms;
         }
@@ -4123,6 +4316,11 @@ static void prepare_workers_for_quantum(building_clock_simulation_t* simulation,
         building_clock_worker_t* worker = &simulation->state.workers[worker_id];
         if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT)
             continue;
+        if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_PREPOSITION && worker->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID &&
+            (!simulation->state.preparation.active || worker->current_job_id != BUILDING_CLOCK_INVALID_ID)) {
+            clear_worker_route(worker);
+            worker->state = BUILDING_CLOCK_WORKER_IDLE;
+        }
         if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_SITE_ENTRY && worker->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID && building_clock_simulation_transition_active(simulation)) {
             clear_worker_route(worker);
             worker->state = BUILDING_CLOCK_WORKER_IDLE;
@@ -4179,6 +4377,56 @@ static void prepare_workers_for_quantum(building_clock_simulation_t* simulation,
             worker->route_node_index < worker->route_edge_count) {
             release_current_node_for_departure(simulation, world, worker_id);
         }
+    }
+}
+
+static void position_future_clearers(building_clock_simulation_t* simulation, const building_clock_world_t* world) {
+    building_clock_preparation_t* forecast = &simulation->state.preparation;
+    if (!forecast->active || forecast->evacuating_mask != 0U || forecast->prepared_mask == 0U || building_clock_simulation_transition_active(simulation)) {
+        return;
+    }
+    unsigned positioned = 0U;
+    for (uint8_t w = 0U; w < simulation->state.worker_count; w++)
+        positioned += (forecast->positioned_worker_mask >> w) & 1U;
+    if (positioned >= simulation->pacing.advance_clearers)
+        return;
+    uint8_t digit = 0U;
+    while ((forecast->prepared_mask & (uint8_t)(1U << digit)) == 0U)
+        digit++;
+    const uint8_t target = digit_access_node(world, digit, positioned == 0U ? BUILDING_CLOCK_DIGIT_ACCESS_LOWER : BUILDING_CLOCK_DIGIT_ACCESS_RIGHT);
+    if (target >= world->navigation.node_count || point_in_active_hazard(simulation, world->navigation.nodes[target].position))
+        return;
+    uint8_t chosen = BUILDING_CLOCK_INVALID_ID;
+    uint32_t best = UINT32_MAX;
+    building_clock_route_t best_route;
+    for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
+        building_clock_worker_t* worker = &simulation->state.workers[id];
+        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->current_job_id != BUILDING_CLOCK_INVALID_ID || worker->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID ||
+            worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE || worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE ||
+            (forecast->positioned_worker_mask & (uint16_t)(1U << id)) != 0U)
+            continue;
+        /* Reserve nearby ground crew, not roof workers who would descend
+         * against the kit couriers on the very ladder being prepared. */
+        if (worker->position.y < world->navigation.nodes[target].position.y - 24)
+            continue;
+        const building_clock_route_request_t request = {.start_node_id = worker->current_node_id, .destination_node_id = target, .allow_temporary_connections = true};
+        building_clock_route_t route;
+        if (building_clock_find_route(world, &simulation->navigation, &request, &route) == BUILDING_CLOCK_ROUTE_OK && !route_intersects_active_hazard(simulation, world, &route) &&
+            route_duration_ms(world, &route) < best) {
+            best = route_duration_ms(world, &route);
+            best_route = route;
+            chosen = id;
+        }
+    }
+    if (chosen != BUILDING_CLOCK_INVALID_ID) {
+        building_clock_worker_t* worker = &simulation->state.workers[chosen];
+        building_clock_upkeep_interrupt(simulation, world, chosen);
+        copy_route_to_worker(worker, &best_route);
+        worker->route_purpose = BUILDING_CLOCK_WORKER_ROUTE_PREPOSITION;
+        worker->state = BUILDING_CLOCK_WORKER_CHOOSE_JOB;
+        if (worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_NONE)
+            worker->platform_activity_phase = BUILDING_CLOCK_PLATFORM_RETURN;
+        forecast->positioned_worker_mask |= (uint16_t)(1U << chosen);
     }
 }
 
@@ -4348,11 +4596,12 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
         }
         simulation->state.elapsed_ms += quantum_ms;
         recycle_finished_transition_jobs(simulation);
+        advance_preparation(simulation, world);
         advance_falling_sections(simulation, world, quantum_ms);
         advance_digit_lifecycles(simulation, world, quantum_ms);
         /* Recall before hazard handling so a local tool/meeting claim cannot
          * outlive a forced evacuation return. No positions change here. */
-        if (building_clock_simulation_transition_active(simulation)) {
+        if (building_clock_simulation_transition_active(simulation) || simulation->state.preparation.active) {
             for (uint8_t worker = 0U; worker < simulation->state.worker_count; worker++) {
                 building_clock_upkeep_interrupt(simulation, world, worker);
             }
@@ -4360,6 +4609,7 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
         building_clock_upkeep_tick(simulation, quantum_ms);
         enforce_active_hazards(simulation, world);
         schedule_site_recovery(simulation, world);
+        position_future_clearers(simulation, world);
         prepare_workers_for_quantum(simulation, world);
         admit_relief_worker(simulation, world);
         for (uint8_t worker_id = 0U; worker_id < simulation->state.worker_count; worker_id++) {

@@ -1,7 +1,7 @@
 # Clock - Builders visual/gameplay status
 
-Reviewed 2026-12-02 on `buildclock`, with uncommitted complete debris recovery
-following continuous-operation commit `4991679`. This handoff retains the animal
+Reviewed 2026-12-02 on `buildclock`, with uncommitted minute-ahead preparation
+and real-time scheduling following recovery commit `a5f378b`. This handoff retains the animal
 story, selected character artwork, mixed crew and faster bottle throws. The
 previously failing ladder-junction regression passes the full 32-root animal
 batch. Living-site and reusable-crane behavior remains unchanged.
@@ -14,7 +14,160 @@ in the current worktree; its historical measurements are not regenerated here.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
 
-## Complete debris recovery (2026-12-02)
+## Minute-ahead preparation and real-time scheduling (2026-12-02)
+
+### Implemented behavior
+
+The new portable `building_clock_clock` controller owns UTC/local-calendar
+progression, not an RTC/network driver. It accepts signed 64-bit Unix milliseconds
+and an explicit zone offset, forecasts the next civil minute from second 40,
+and supplies the real target only at its boundary. Gregorian dates 1..9999,
+weekday, leap days, month/year rollover, backward/forward corrections and a
+caller-supplied future DST offset event are supported. Offsets are whole-minute
+seconds within +/-18 hours; leap seconds are not modeled. No timezone database
+or libc clock dependence was added to the simulation.
+
+Stable digits can use their incoming plan for future kit delivery while the
+outgoing masonry and actual target remain unchanged. Actual kit jobs, routes,
+staging positions and the existing crane/manual cost choice are reused. The
+same eight-slot load pool provides backpressure. Unfinished digits keep working
+on their current plan until their evacuation window; there is no second full
+future plan per unfinished digit and no forced completion.
+
+Two nearby idle ground workers are reserved **before** dispatching couriers,
+walk through actual routes to lower/right access positions, then watch the
+impending work. Roof workers are not dragged down against the supply stream to
+fill this allowance, and active construction is not preempted for positioning.
+Optional upkeep yields. Experiments limiting advance supply to three kits
+deferred necessary trips and regressed continuous central-world construction;
+that restriction was rejected. The final policy stages available appropriate
+kits within the normal pool while retaining the local clearing crew.
+
+Once per second the scheduler evaluates actual retreat durations plus existing
+margin/contention/stagger allowances. Changed-digit hazards and evacuation start
+when this lead plus one check interval reaches the boundary. Only affected
+projects pause; other construction continues. Existing falls are not frozen.
+The normal safe lifecycle starts at rollover, so newly collapsing masonry
+cannot begin early and cannot pass through workers if clearance runs late.
+Traversal speeds, build actions and reconstruction milestone minima are unchanged.
+
+Small phase corrections (up to two seconds inside the same civil minute) adjust
+the boundary without cancelling deliveries. Larger/offset changes cancel the
+forecast and safely retarget current physical work, without replaying missed
+minutes or changing simulation elapsed time. Obsolete manual kit deliveries
+finish at supported caches as reusable, counted unclaimed LANDED stock; real
+rubble recovery continues. Safe cancelled travellers finish their current edge
+before releasing ownership. Existing crane abort/offload behavior is retained.
+Partial masonry survives interruption. Tests now distinguish unused resources
+from legitimate unowned cache stock instead of requiring that material vanish.
+
+### Measured throughput: matched isolated transitions
+
+`building_clock_clock_tests --benchmark` uses the established 32-root roster plus
+five fixed family fixtures (the loop fixture repeats one roster root). Each mode
+has 111 single-digit cases, 37 `14:59 -> 15:00` and 37 midnight cases: 370 runs
+total. Both modes start at second 40, run the same 20-second preceding window,
+then hold the actual target to isolate one transition. Preparation is disabled
+only in the control. Times below are after rollover, in seconds.
+Recognition means all changed digits reach at least lifecycle RECOGNIZABLE;
+full completion means the entire clock is STABLE, including finishing/retrieval.
+
+| Family | Single cases | Mean recognizable, off -> on | Mean stable, off -> on | Stable <=60 s, off -> on |
+| --- | ---: | ---: | ---: | ---: |
+| Lower route | 15 | 40.3 -> 35.3 | 50.4 -> 45.0 | 15 -> 15 |
+| Split/bridge | 15 | 40.6 -> 34.9 | 51.9 -> 45.7 | 15 -> 15 |
+| Asymmetric loop | 30 | 37.7 -> 34.0 | 48.3 -> 45.6 | 30 -> 29 |
+| Two towers | 27 | 38.7 -> 34.8 | 49.3 -> 45.8 | 26 -> 25 |
+| Central machinery | 24 | 42.5 -> 34.0 | 54.7 -> 46.2 | 14 -> 20 |
+
+Combined single-digit completion improves **100/111 (90.1%) -> 104/111 (93.7%)**;
+weighted mean recognition 39.7 -> 34.5 s, stable 50.7 -> 45.7 s. Central p90
+stable improves 62.8 -> 60.45 s; its worst prepared case is still 60.65 s.
+Not every seed/tail improves: loop/tower cases lose one <=60 s success each.
+The separate original immediate-input 32-root/three-crew benchmark remains
+87/96 (90.6%) for six plus relief; it has no preceding quiet window and is not
+the same population as the matched benchmark.
+
+Three-digit weighted means: recognition 70.2 -> 60.7 s, stable 96.1 -> 90.3 s.
+Midnight: recognition 112.4 -> 108.5 s, stable 141.0 -> 135.5 s. Multi-digit
+rollovers remain unfinished at subsequent boundaries; no result was forced
+under a minute and manual delivery remains fully available.
+
+### Uninterrupted operation and explicit tradeoffs
+
+Final on/off runs each retain live state for 24 hours per family, starting at
+2026-12-31 23:58, with calendar/year rollover, construction, machinery, incidental
+activities and accidents enabled. Each simulation is independently replayed;
+20x50 ms calls compare byte-for-byte to 1x1000 ms calls every second. Counts,
+owners, cargo and complete rubble conservation are checked throughout, and an
+unchanged project may not stall over five minutes. No reset or commissioning
+shortcut is used. Values are whole-clock stability during single-digit minutes,
+including existing unfinished projects, sampled once per second.
+
+| Fixed fixture | Stable <=60 s, off -> on (/1295) | Recognizable <=60 s, off -> on (/1295) |
+| --- | ---: | ---: |
+| Lower route | 1292 -> 1237 | 1295 -> 1295 |
+| Split/bridge | 1243 -> 1280 | 1294 -> 1295 |
+| Asymmetric loop | 1268 -> 1292 | 1295 -> 1295 |
+| Two towers | 1293 -> 1295 | 1295 -> 1295 |
+| Central machinery | 881 -> 927 | 1205 -> 1262 |
+
+Aggregate stable improves **5977/6475 (92.3%) -> 6031/6475 (93.1%)**; recognizable
+6384/6475 (98.6%) -> 6442/6475 (99.5%). The lower-route fixture regresses from
+99.8% to 95.5%, despite improved isolated mean times. This is a real crew/travel
+tradeoff, not hidden by the aggregate. Central improves 68.0% -> 71.6% stable
+and 93.1% -> 97.5% recognizable, but is still below the per-world 90% ambition.
+Its constrained access/serial support and supply work remain bottlenecks; this
+milestone does not claim a universal timing guarantee or solve them with speeds.
+
+Final fixed-target diagnostic drains (excluded from day statistics) take 38-54 s
+with preparation on. All five end with no live jobs, active transports,
+temporary structures, bay/outlet/trolley cargo or unclaimed kits; recovered
+equals created rubble, and no route failures/capacity delays occur. Unclaimed
+cache stock is allowed and ownership-checked in interruption tests, not silently
+deleted to satisfy a zero-slot assertion. Logs are under ignored
+`build/scheduling/qualified_on_final.log`, `qualified_off_final.log` and
+`timing_accepted.log`. These replace exploratory policy logs, not the historical
+qualification measurements in later sections.
+
+### Simulator, visual evidence and resources
+
+Continuous mode now starts at complete 14:37:00 and advances date/time naturally.
+`--clock-start YYYY-MM-DDTHH:MM:SS` selects a deterministic continuous run;
+`--no-preparation` supplies a matched control. `--live-clock` uses host UTC and
+its configured zone at 1x, including its next-minute DST offset. These sources
+are explicitly separate from the portable engine. No firmware RTC/network,
+application-mode or renderer integration is included.
+
+Native frame sequences were captured across all five topology fixtures, including
+single-digit, three-digit and midnight transitions. Selected native frames and
+consecutive boundary frames were inspected. Materials travel before rollover
+while old masonry remains intact; ground crew are already near the rubble front,
+and date/year changes at the actual boundary while old digits may still stand
+briefly for safety. Rope builders remain individually legible. Central still
+shows long ladder travel and some late upper work; bridge midnight remains a
+long multi-project rebuild rather than an artificial finished clock.
+Sequences/video evidence are under `build/scheduling/{central_sequence,
+bridge_midnight,rollover_sequence,lower_sequence,towers_sequence}`.
+
+Measured host and Xtensa sizes: world 7688 B (unchanged), worker 312 B (unchanged),
+simulation 11736 B (+40), state 10792 B (+32), snapshot 11592 B (+32), clock
+controller 40 B. World + simulation + snapshot + controller = **31056 B**, an
+increase of 112 B. The forecast record is 24 B; alignment accounts for some of
+the aggregate growth. There are no extra entity capacities, heap allocations,
+per-brick state or per-frame path searches for a renderer. Real retreat checks
+are bounded and run at one-second intervals only in the preparation window;
+clock conversion/stepping is integer-only. Target execution/render cost still
+needs hardware profiling, not extrapolation from host timings.
+
+The 20 core and 17 viewer tests, strict portable C compilation, sanitizer clock
+tests, formatting/ASCII/diff checks and ESP-IDF build pass. Nothing flashed.
+Clock tests include leap/century dates, negative epochs, invalid ranges, exact
+fractional boundaries, DST forward/backward events, unfinished retargeting,
+in-flight correction without moving workers/kits, evacuation during real rope
+work, bounded elapsed-time remainder and repeated deterministic cleanup.
+
+## Complete debris recovery (2026-12-02, committed in a5f378b)
 
 ### Solution and visible behavior
 

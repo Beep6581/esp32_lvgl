@@ -84,6 +84,16 @@ static void check_ownership(void) {
         }
 }
 
+static bool only_unclaimed_stock(void) {
+    for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_LOADS; id++) {
+        const building_clock_load_t* load = &simulation.state.loads[id];
+        if (load->status != BUILDING_CLOCK_LOAD_UNUSED && (load->status != BUILDING_CLOCK_LOAD_LANDED || load->digit_id != BUILDING_CLOCK_INVALID_ID ||
+                                                           load->carrier_worker_id != BUILDING_CLOCK_INVALID_ID || load->machinery_kind != BUILDING_CLOCK_MACHINERY_NONE))
+            return false;
+    }
+    return true;
+}
+
 static void test_cancellation(void) {
     const building_clock_crane_status_t phases[] = {BUILDING_CLOCK_CRANE_SLEWING, BUILDING_CLOCK_CRANE_LOWERING, BUILDING_CLOCK_CRANE_WAITING_FOR_ATTACHMENT,
                                                     BUILDING_CLOCK_CRANE_LIFTING, BUILDING_CLOCK_CRANE_CARRYING, BUILDING_CLOCK_CRANE_LOWERING_AT_DESTINATION};
@@ -131,7 +141,7 @@ static void test_cancellation(void) {
                 check_ownership();
             }
             assert(!building_clock_simulation_transition_active(&simulation));
-            assert(simulation.state.used_load_slot_count == 0 && simulation.state.used_temp_structure_slot_count == 0 && simulation.metrics.evacuation_failures == 0);
+            assert(only_unclaimed_stock() && simulation.state.used_temp_structure_slot_count == 0 && simulation.metrics.evacuation_failures == 0);
             if (kind == 2U && phases[phase] == BUILDING_CLOCK_CRANE_CARRYING) {
                 assert(building_clock_simulation_set_time(&simulation, &world, 14U, 40U) == BUILDING_CLOCK_SIMULATION_OK);
                 for (unsigned ms = 0U; ms < 180000U && building_clock_simulation_transition_active(&simulation); ms += 50U) {
@@ -171,7 +181,7 @@ static void test_landed_cancellation(void) {
             assert(building_clock_simulation_step(&simulation, &world, 50U).status == BUILDING_CLOCK_SIMULATION_OK);
             check_ownership();
         }
-        assert(!building_clock_simulation_transition_active(&simulation) && simulation.state.used_load_slot_count == 0U);
+        assert(!building_clock_simulation_transition_active(&simulation) && only_unclaimed_stock());
     }
     puts("Landed cargo detaches immediately, survives cancellation and is reused at its real roof location");
 }

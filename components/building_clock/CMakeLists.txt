@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "building_clock_model.c"
+        "building_clock_clock.c"
         "building_clock_complete_validation.c"
         "building_clock_geometry.c"
         "building_clock_generator.c"

@@ -91,7 +91,7 @@ static void invariants(void) {
         const building_clock_worker_t* worker = &state->workers[w];
         if (worker->current_job_id != BUILDING_CLOCK_INVALID_ID) {
             CHECK(worker->current_job_id < BUILDING_CLOCK_MAX_JOBS);
-            CHECK(live(&state->jobs[worker->current_job_id]));
+            CHECK(live(&state->jobs[worker->current_job_id]) || (state->jobs[worker->current_job_id].status == BUILDING_CLOCK_JOB_CANCELLED && worker->recovery_recalled));
             CHECK(state->jobs[worker->current_job_id].reserved_worker_id == w);
         }
         if (worker->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID) {
@@ -316,12 +316,18 @@ static void run(unsigned minutes, unsigned index, bool compare) {
         drain++;
     }
     CHECK(!building_clock_simulation_transition_active(&simulation));
-    CHECK(simulation.state.used_load_slot_count == 0U && simulation.state.used_debris_slot_count == 0U && simulation.state.used_temp_structure_slot_count == 0U);
+    CHECK(simulation.state.used_debris_slot_count == 0U && simulation.state.used_temp_structure_slot_count == 0U);
+    for (unsigned id = 0U; id < BUILDING_CLOCK_MAX_LOADS; id++) {
+        const building_clock_load_t* load = &simulation.state.loads[id];
+        CHECK(load->status == BUILDING_CLOCK_LOAD_UNUSED || (load->status == BUILDING_CLOCK_LOAD_LANDED && load->digit_id == BUILDING_CLOCK_INVALID_ID &&
+                                                             load->carrier_worker_id == BUILDING_CLOCK_INVALID_ID && load->machinery_kind == BUILDING_CLOCK_MACHINERY_NONE));
+    }
     CHECK(pending_recovery() == 0U && simulation.metrics.rubble_sacks_recovered == simulation.metrics.debris_created);
     unsigned stored = 0U;
     for (unsigned bay = 0U; bay < world.debris_bay_count; bay++)
         stored += simulation.state.recovery_sacks[bay];
-    printf("DRAIN world=%u seconds=%u active load/debris/temp slots clear, stored bay sacks=%u (diagnostic fixed-target drain, excluded from continuous measurements)\n", index, drain, stored);
+    printf("DRAIN world=%u seconds=%u active transports/debris/temp clear, stored kits=%u bay sacks=%u (diagnostic fixed-target drain, excluded from continuous measurements)\n", index, drain,
+           simulation.state.used_load_slot_count, stored);
 }
 
 int main(int argc, char** argv) {

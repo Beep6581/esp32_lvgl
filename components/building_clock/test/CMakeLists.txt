@@ -315,6 +315,12 @@ target_compile_features(building_clock_continuous_tests PRIVATE c_std_11)
 target_compile_options(building_clock_continuous_tests PRIVATE -Wall -Wextra -Werror)
 add_test(NAME building_clock_continuous_smoke COMMAND building_clock_continuous_tests --minutes 10 --replay)
 
+add_executable(building_clock_clock_tests "test_building_clock_clock.c" "../building_clock_clock.c" ${ACCIDENT_TEST_SOURCES})
+target_include_directories(building_clock_clock_tests PRIVATE "../include")
+target_compile_features(building_clock_clock_tests PRIVATE c_std_11)
+target_compile_options(building_clock_clock_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME building_clock_clock_tests COMMAND building_clock_clock_tests)
+
 add_executable(building_clock_collapse_benchmark EXCLUDE_FROM_ALL
     "benchmark_building_clock_collapse.c"
     "../building_clock_geometry.c"

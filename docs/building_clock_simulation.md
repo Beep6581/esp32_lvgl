@@ -1,8 +1,8 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed on `buildclock`, 2026-12-02, with an uncommitted complete-recovery
-change following continuous-operation checkpoint `4991679`.
+Reviewed on `buildclock`, 2026-12-02, with an uncommitted minute-ahead clock
+change following complete-recovery checkpoint `a5f378b`.
 
 ## Current implementation and ChatGPT handoff
 
@@ -41,9 +41,11 @@ Requirements expressed as future goals are not claims of implemented behavior.
 - The current `idf.py build` succeeds with a repository-local component cache;
   installed dependencies and hardware configuration were not changed. Nothing
   was flashed.
-  Building Clock application-mode wiring,
-  the ESP32 renderer, live calendar updates and a minute-ahead scheduler remain
-  deferred. The viewer supplies explicit HH:MM targets and a fixed demo date.
+  Building Clock application-mode wiring and the ESP32 renderer remain deferred.
+  A portable UTC/local-calendar controller now supplies minute-ahead forecasts,
+  route-derived advance evacuation and boundary-only retargeting. The viewer's
+  continuous mode uses it; --live-clock samples host time/zone, --clock-start
+  supplies deterministic civil inputs. Immediate single/rollover fixtures remain.
 - The latest accepted presentation keeps short/wide masonry digits and the C64
   workers, uses a cyan-blue crane with a consistently yellow hoist cable, and colors weekday/month orange and
   day/year steel blue. `ref/mockup4.png` remains the aesthetic reference.
@@ -52,7 +54,7 @@ Requirements expressed as future goals are not claims of implemented behavior.
   own task; do not treat older diagnostic recommendations as an active request.
 - The independent cat-and-mouse story, selected C4-D grey/purple cat, original
   lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
-  All 19 core tests, thirteen viewer tests and the 32-root animal regression pass. See the
+  All 20 core tests, seventeen viewer tests and the 32-root animal regression pass. See the
   visual report for the ladder-clearance correction and verification limits.
   Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
   actual release timing follows the shared animation constants.
@@ -72,10 +74,18 @@ Requirements expressed as future goals are not claims of implemented behavior.
   temporary edges or machinery. A target/plan change invalidates it. Failed
   assessments still use the normal temporary-access lifecycle. Two booleans
   occupy existing per-digit padding; context/state/snapshot sizes are unchanged.
-- The current core suite is 19 tests; viewer suite is 13. The optimized-build
+- The current core suite is 20 tests; viewer suite is 17. The optimized-build
   transition-statistics test now compares fields instead of struct padding.
   Simulation replay still compares complete contexts. Firmware build passes;
-  no Builders renderer/hardware runtime or live calendar is implied.
+  no Builders renderer/hardware runtime is implied. Calendar/clock behavior is
+  now host-tested through the same portable controller intended for firmware.
+
+Minute-ahead timing results and the deliberately exposed tradeoffs are in the
+latest section of the visual report. The matched isolated batch improves
+100/111 -> 104/111 single-digit <=60 s completions; it is not the same population
+as the established 87/96 benchmark. Day-long aggregate stability improves
+5977/6475 -> 6031/6475, but one lower-route fixture regresses and the central
+fixture remains below 90%. Do not infer universal completion guarantees.
 
 Continuous checks retain simulation state between natural minute updates;
 they do not reset workers, refill resources or force completion. Background
@@ -681,10 +691,11 @@ Pacing is data, not scattered transition constants. A pacing profile defines:
 - major-completion target; and
 - finishing target.
 
-The intended artistic minute choreography is below. The current simulation
-does not automatically predict and stage the next minute: callers explicitly
-present the next target and can query evacuation lead. This table is a design
-target, not the current measured timeline or a hard completion guarantee.
+The intended artistic minute choreography is below. The portable clock
+controller now forecasts the following civil minute from second 40. Quiet,
+stable digits may stage their actual next-plan kits in advance; unfinished
+projects retain their sole incoming plan and continue until evacuation. This
+table remains an artistic target, not a hard completion guarantee.
 
 | Milestone | Target |
 | --- | --- |
@@ -729,6 +740,35 @@ seconds for clearing, 5 seconds for foundation work, 10 seconds for lower and
 middle structure, 10 seconds for upper recognizable structure, and 4 seconds
 for finishing. These are centralized pacing values; section readiness and job
 completion, not elapsed time alone, advance the lifecycle.
+
+Advance preparation is separate state, not an early HH:MM change. Its next
+hour/minute, monotonic boundary, prepared/evacuating masks and ground-crew mask
+are snapshot-visible. A stable digit's incoming plan can describe future kits
+while its outgoing masonry and actual target remain unchanged. Two nearby
+idle ground workers are reserved before courier dispatch, use actual graph
+routes to lower/right access positions, then watch the impending work. Roof
+workers are not sent down against supply traffic just to fill this allowance.
+The shared eight-load pool bounds preparation; no extra kits or workers are
+invented. Current construction outranks advance positioning, and advance work
+interrupts optional upkeep safely.
+
+Once per second during the window, the scheduler queries actual evacuation
+costs. When remaining time is within that lead plus one check interval it
+activates only changed-digit hazards, interrupts unsafe placement/inspection,
+and holds those projects' lifecycle progression while workers retreat/retrieve
+ropes. Other projects continue. Existing falling masonry still falls. New
+demolition is impossible before the forecast's monotonic boundary; at that
+boundary the normal set_time path adopts prepared kits or the actual unfinished
+structure. Normal preparation/stagger/safety checks still apply after rollover,
+and collapse waits for actual safety even if evacuation was late.
+
+Cancelling a forecast removes only hazards it introduced. A source/time-zone
+correction detaches future kits rather than deleting them: deliveries finish at
+their real supported cache as unclaimed LANDED stock, later reused in place.
+Normal retargeting likewise keeps manual kit deliveries and rubble recovery
+meaningful. Cancelled safe travellers finish their current edge before releasing
+its reservations; active crane cancellation keeps its existing safe-offload
+policy. Partial masonry progress survives evacuation/correction and resumption.
 
 ## 11. Job system
 
@@ -1136,9 +1176,9 @@ without completing the abandoned round. Subsequent workers fetch dropped kits
 where they lie. Tool pickup, work and return phases are explicit semantic state
 and are included in snapshots. All six phases have interruption/replay tests.
 
-This is not a minute-ahead scheduler: it does not predict future targets. Quiet
-activities deliberately remain local, and are suspended globally during digit
-reconstruction. Cross-level rounds and independent ambient work during a
+The upkeep subsystem does not itself predict future targets; the separate clock
+controller now does. Quiet activities deliberately remain local, and yield to
+advance preparation as well as digit reconstruction. Cross-level rounds and independent ambient work during a
 partially active transition remain potential refinements, not implemented APIs.
 
 At least three clear activities should normally be visible:
@@ -1199,9 +1239,11 @@ The date is formatted exactly as:
 Weekday and month use the warm masonry color role. Day number and year use the
 cool steel color role. The snapshot exposes semantic calendar fields in
 `state.date`; formatting and these color choices belong to the presentation
-adapter, not the simulation. The SDL viewer implements the alternating colors
-and currently initializes `FRI 26 OCT 1984` as a fixed demo date. It does not
-advance the calendar at simulated midnight or read the host's live date.
+adapter, not the simulation. Immediate fixtures retain the fixed demo date;
+continuous operation advances the full Gregorian calendar, including weekday,
+month/year rollover and leap days. --clock-start selects a deterministic date;
+--live-clock reads host UTC and its configured local zone. Date changes at the
+actual local boundary even while outgoing digits are still being demolished.
 
 The colon remains a stable spatial anchor. Its state may pulse once per second
 using a restrained mechanical or lamp-like action. It does not participate in
@@ -1249,9 +1291,39 @@ consumer and deliberately does not establish the firmware rendering design.
 
 ## 20. Update model and time discontinuities
 
-The current API receives elapsed time and explicit hour/minute targets. Calendar
-fields are separately supplied by the caller; no network, RTC or calendar-rollover
-ownership is implemented in the simulation.
+The low-level simulation still accepts explicit hour/minute targets. Above it,
+building_clock_clock.h provides a portable UTC/calendar and forecast boundary:
+
+- building_clock_epoch_ms / building_clock_local_time convert Gregorian civil
+  fields and signed 64-bit Unix milliseconds (years 1..9999, Sunday=0).
+- building_clock_clock_sync initializes real digits/calendar or supplies an
+  external time correction without advancing simulation elapsed time.
+- building_clock_clock_step advances accepted elapsed time and UTC together,
+  splitting exactly at minute boundaries and preserving the 1000 ms work cap.
+- building_clock_clock_schedule_offset supplies one known future DST/zone offset
+  change; the following minute is forecast with the correct offset.
+
+Offsets are whole-minute amounts in seconds, within +/-18 hours; leap seconds
+are not modeled. Time-zone rules belong to the time source, not a second zone
+database inside the game. The SDL adapter samples libc's host zone for current
+and next-minute offsets. No RTC, network, FreeRTOS or libc time dependence is
+introduced into the portable component. Firmware source/wiring remain deferred.
+
+Zero the clock controller, initialize the simulation, then synchronize its first
+UTC sample. Ordinary ticks need only clock_step. Apply new UTC samples when
+correcting the clock: changes up to two seconds inside the same civil minute
+adjust the forecast deadline without cancelling useful deliveries. Larger,
+backward or offset changes cancel/recompute the forecast and safely retarget
+the physical site. The wall source may jump; simulation elapsed time never
+jumps, rewinds, or forces action completion. A correction does not synthesize
+worker activity for an outage or replay intervening minute changes. Retain any
+unconsumed elapsed time already submitted to clock_step; do not both replay an
+old wall-time interval and synchronize it a second time as a new correction.
+
+state.target_hour/minute is the latest actual civil-minute project, while
+state.current_hour/minute denotes the fully assembled clock. Future forecasts
+have their own fields. Consumers needing actual UTC/calendar use the controller,
+not the potentially unfinished assembled digit values.
 
 Updates are bounded so a long task delay cannot cause unbounded physics or job
 processing. Character pose changes should retain an intentionally stepped
@@ -1267,21 +1339,13 @@ quantum.
 At initial startup, the current digits begin complete. Workers then enter normal
 activity. This avoids replaying a minute transition every boot.
 
-A normal one-minute change uses the full transition choreography. If system time
-jumps by more than one minute or moves backward, the simulation should:
-
-1. cancel obsolete jobs;
-2. move workers to safe valid nodes;
-3. clear active hazards and temporary transition debris;
-4. adopt the new target time; and
-5. use a short commissioning sequence or establish the digits complete.
-
-It must not attempt to replay every missed minute.
-
-The short commissioning/resynchronization policy above is not yet implemented
-as a distinct time-discontinuity mode. Currently a large forward/backward HH:MM
-change uses the same safe cancel/retarget/collapse/rebuild path as another
-unfinished rollover; it does not replay each intervening minute.
+A normal minute uses forecast/staging/evacuation followed by the full lifecycle.
+Large forward/backward changes and DST use the same safe physical retargeting,
+not the earlier proposed force-complete commissioning shortcut. Completed or
+partial masonry, existing falls and recoverable stock remain real. Only obsolete
+digit work changes; unchanged projects continue. This deliberately preserves
+physical continuity instead of resetting workers, clearing real debris, replaying
+missed minutes or claiming immediate correctness of fully assembled digits.
 
 ## 21. Performance properties
 
@@ -1347,9 +1411,9 @@ choreography.
 
 Steps 1-13 below are implemented and exercised on the host, with subsequent
 visual/throughput refinements. Steps 14-15 remain deferred; the SDL viewer does
-not constitute the ESP32 rendering implementation. Machinery, calendar and
-minute-ahead artistic scheduling gaps are called out above rather than implied
-complete by this sequence.
+not constitute the ESP32 rendering implementation. The UTC/calendar and advance
+scheduler now exist; full machinery coverage, final minute choreography and
+firmware time-source/application wiring are not implied complete by this sequence.
 
 1. Define the fixed-capacity semantic world and simulation data structures.
 2. Implement deterministic seed streams and boot/debug seed selection.
