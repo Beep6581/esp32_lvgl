@@ -31,8 +31,9 @@ Requirements expressed as future goals are not claims of implemented behavior.
 - Bottle and tea breaks now occur on alternate opportunities. Released bottles
   have forward/backward ballistic throws independent of later worker turns.
   An absolute eight-second post-bottle expiry drives platform-walking sway and
-  doubles applicable safe automatic-accident exposure, without slowing movement
-  or relaxing construction/evacuation exclusions. Recoverable balance loss and
+  one-third normal walking speed, and doubles applicable safe automatic-accident
+  exposure without relaxing construction/evacuation exclusions. Ladder/rope
+  speeds and action durations remain unchanged. Recoverable balance loss and
   bottle-to-worker collisions are not implemented.
   See the visual report for hardware results, memory costs and limitations.
 - Stable-site behavior now belongs to the simulation, not viewer-fed jobs:

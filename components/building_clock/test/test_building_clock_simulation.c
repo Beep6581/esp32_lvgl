@@ -97,6 +97,72 @@ static bool worker_occupancy_is_consistent(const building_clock_world_t* world, 
     return true;
 }
 
+static void test_drunk_walk_speed(void) {
+    building_clock_worker_t worker = {.drunk_until_ms = 10000U};
+    uint32_t split = 0U;
+    for (uint32_t t = 1U; t <= 300U; t++)
+        split += building_clock_worker_walk_elapsed(&worker, t, 1U);
+    expect_true(split == 100U && building_clock_worker_walk_elapsed(&worker, 300U, 300U) == 100U, "drunken walking is exactly one-third speed without losing fractional milliseconds");
+    worker.drunk_until_ms = 125U;
+    expect_true(building_clock_worker_walk_elapsed(&worker, 300U, 300U) == 216U, "expiry restores normal speed within the same update");
+    for (unsigned climb = 0U; climb < 2U; climb++) {
+        building_clock_world_t world;
+        initialize_world(&world, 2U);
+        add_spawn(&world, 0U);
+        add_edge(&world, 0U, 1U, climb != 0U ? BUILDING_CLOCK_NAV_EDGE_CLIMB : BUILDING_CLOCK_NAV_EDGE_WALK, 100U, 2U);
+        for (unsigned mode = 0U; mode < 3U; mode++) {
+            building_clock_simulation_t s;
+            expect_true(building_clock_simulation_init(&s, &world, 1U) == BUILDING_CLOCK_SIMULATION_OK, "speed fixture initializes");
+            s.state.workers[0].drunk_until_ms = mode == 0U ? 0U : mode == 1U ? 10000U : 125U;
+            const building_clock_simple_job_spec_t spec = job_spec(BUILDING_CLOCK_JOB_PATROL, 1U, 0U, 500U);
+            uint8_t job;
+            expect_true(building_clock_simulation_add_job(&s, &world, &spec, &job) == BUILDING_CLOCK_SIMULATION_OK, "speed fixture job is assigned");
+            building_clock_simulation_t replay = s;
+            run_for(&s, &world, 300U, 50U);
+            run_for(&replay, &world, 300U, 50U);
+            const uint32_t expected = climb != 0U || mode == 0U ? 300U : mode == 1U ? 100U : 216U;
+            expect_true(s.state.workers[0].state_elapsed_ms == expected, "walking slows threefold, expiry is continuous, ladder speed is unchanged");
+            expect_true(memcmp(&s, &replay, sizeof(s)) == 0, "slower movement replays identically");
+        }
+    }
+    for (unsigned upkeep = 0U; upkeep < 2U; upkeep++) {
+        for (unsigned drunk = 0U; drunk < 2U; drunk++) {
+            building_clock_world_t world;
+            initialize_world(&world, 1U);
+            world.navigation.nodes[0].position.x = 200;
+            world.platform_count = 1U;
+            world.platforms[0] = (building_clock_platform_t){.x_start = 10, .x_end = 400, .surface_y = 100};
+            add_spawn(&world, 0U);
+            building_clock_simulation_t s;
+            expect_true(building_clock_simulation_init(&s, &world, 1U) == BUILDING_CLOCK_SIMULATION_OK, "local speed fixture initializes");
+            building_clock_worker_t* w = &s.state.workers[0];
+            w->drunk_until_ms = drunk != 0U ? 10000U : 0U;
+            w->platform_activity_position = (building_clock_point_t){300, 100};
+            w->platform_activity_phase = upkeep != 0U ? BUILDING_CLOCK_PLATFORM_UPKEEP : BUILDING_CLOCK_PLATFORM_WALK_OUT;
+            if (upkeep != 0U) {
+                w->site_activity = BUILDING_CLOCK_UPKEEP_SURVEY;
+                w->site_phase = BUILDING_CLOCK_UPKEEP_APPROACH;
+                w->site_station_id = 0U;
+            }
+            run_for(&s, &world, 300U, 50U);
+            expect_true(w->position.x == (drunk != 0U ? 208 : 225), "platform strolls and upkeep walks use the same one-third speed");
+        }
+    }
+    building_clock_world_t world;
+    initialize_world(&world, 3U);
+    add_spawn(&world, 0U);
+    add_edge(&world, 0U, 1U, BUILDING_CLOCK_NAV_EDGE_WALK, 10U, 2U);
+    add_edge(&world, 1U, 2U, BUILDING_CLOCK_NAV_EDGE_WALK, 10U, 2U);
+    building_clock_simulation_t s;
+    expect_true(building_clock_simulation_init(&s, &world, 1U) == BUILDING_CLOCK_SIMULATION_OK, "short-route speed fixture initializes");
+    s.state.workers[0].drunk_until_ms = 10000U;
+    const building_clock_simple_job_spec_t spec = job_spec(BUILDING_CLOCK_JOB_PATROL, 2U, 0U, 500U);
+    uint8_t job;
+    expect_true(building_clock_simulation_add_job(&s, &world, &spec, &job) == BUILDING_CLOCK_SIMULATION_OK, "short-route speed job assigned");
+    run_for(&s, &world, 750U, 50U);
+    expect_true(s.state.workers[0].current_node_id == 2U && s.state.workers[0].state_elapsed_ms == 30U, "two 120-ms walks take 720 real ms while drunk, leaving 30 ms for the unchanged target action");
+}
+
 static void test_drinking_opportunities(void) {
     building_clock_world_t world;
     initialize_world(&world, 2U);
@@ -753,6 +819,7 @@ static void test_long_run(void) {
 }
 
 int main(void) {
+    test_drunk_walk_speed();
     test_drinking_opportunities();
     test_break_spacing_and_cart_interruption();
     test_loaded_cart_delivery();

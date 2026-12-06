@@ -22,6 +22,7 @@ extern "C" {
 #define BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS 50U
 #define BUILDING_CLOCK_BOTTLE_RELEASE_MS (BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS + BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS)
 #define BUILDING_CLOCK_DRUNK_MS 8000U
+#define BUILDING_CLOCK_DRUNK_WALK_FACTOR 3U
 #define BUILDING_CLOCK_BOTTLE_FLIGHT_MS 1600U
 
 typedef struct {
@@ -144,6 +145,9 @@ typedef struct {
 } building_clock_simulation_step_result_t;
 
 building_clock_simulation_status_t building_clock_simulation_init(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_count);
+/* Movement-time credit for a platform walk ending at end_ms. Absolute clock
+ * division retains fractional thirds without extra per-worker state. */
+uint32_t building_clock_worker_walk_elapsed(const building_clock_worker_t* worker, uint64_t end_ms, uint32_t elapsed_ms);
 building_clock_simulation_status_t building_clock_simulation_add_job(building_clock_simulation_t* simulation, const building_clock_world_t* world, const building_clock_simple_job_spec_t* spec,
                                                                      uint8_t* job_id);
 building_clock_simulation_status_t building_clock_simulation_cancel_job(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t job_id);

@@ -624,7 +624,8 @@ objects or physics updates. Replay/reset clears that history.
 Alternate bottle/tea opportunities now become non-drinking activities. Bottle
 break counters survive job interruptions; tea is non-alcoholic. After a bottle
 release, the worker has eight seconds of restrained upper-body sway when walking
-on a platform, without changing speed or ladder/rope movement. Safe automatic
+on a platform. Drunken platform walking runs at one-third normal speed until
+the eight-second expiry; ladder/rope movement and trolley pushing are unchanged. Safe automatic
 accident exposure has double weight during this period, retaining the existing
 construction/evacuation exclusions. Standing workers can look around after the
 throw; the discarded bottle retains its captured direction. The 1600 ms flight

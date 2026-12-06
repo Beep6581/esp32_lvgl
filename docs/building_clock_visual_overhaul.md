@@ -17,7 +17,26 @@ action durations are unchanged. Generator version 6 removes vertical supports.
 
 ## Drinking, throws and short after-effects (2026-12-06)
 
-This refinement follows `081d506`. Alternate fallback bottle-break
+The first refinement was committed as `4192230`, following `081d506`.
+A follow-up makes drunken platform walking three times slower,
+including upkeep and routed walks; ladders, ropes and trolley pushing retain
+their existing speeds. The eight-second expiry is unchanged. Fractional thirds
+come from absolute elapsed-time division, with no added persistent state; a
+mid-edge expiry changes speed without moving the worker backwards. Completed
+edges preserve unused real time for the next edge or action.
+
+Follow-up verification: 40 core/viewer CTest entries pass, including exact 3:1
+movement, fractional updates, expiry, short multi-edge routes, upkeep walking
+and unchanged climbing. The extended 32-root throughput check now reports
+86/96 (89.6%) single-digit rebuilds within 60 s versus 87/96 (90.6%) in
+`4192230`; its >=90% assertion fails and has not been weakened. No construction
+retuning or speed compensation was made. Ordered 18-second SDL sequences for
+central machinery and asymmetric loop show the slower post-drink walking;
+`build/drunk_slow_review/before_after.mp4` compares the same loop seed before
+(left) and after (right). The slower walk and its measured throughput trade-off
+were accepted for commit. This follow-up has not been flashed.
+
+Alternate fallback bottle-break
 opportunities now become non-drinking watch breaks. The counter survives ordinary
 job interruptions and idle-timer resets, so short recurring breaks also receive
 the 50% reduction; merely doubling a long idle cycle would not ensure that.
@@ -40,7 +59,7 @@ state were added. Existing five-pixel smash/rolling remains unchanged.
 
 For eight seconds after release, ordinary platform walking has a two-pixel upper
 body sway and balancing arms. Feet remain on the actual surface; ladders, ropes,
-travel speed, jobs, carried-material ownership and construction durations are not
+normal travel speed, jobs, carried-material ownership and construction durations are not
 changed. This absolute expiry is separate from the current job/action, so useful
 work interrupts a break without accidentally removing or restarting its after-effect.
 
@@ -54,7 +73,8 @@ drunken worker exists. Replacement workers do not inherit drunkenness. Tests che
 1/1.5/2x exposure for zero/one/two drunken workers out of two eligible workers,
 exact deterministic weighted choices, replay and disabled automatic accidents.
 
-Evaluation and costs:
+Evaluation and costs for the `4192230` baseline (see follow-up above for the
+slower walk's throughput regression):
 
 - Both 20-entry core/viewer test suites pass, including interruption, expiry,
   fixed arm reach, deep landings and full-vs-incremental rendering of swaying

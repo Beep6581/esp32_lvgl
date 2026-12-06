@@ -25,6 +25,17 @@
 #define CRANE_TROLLEY_MS_PER_UNIT 10U
 #define CRANE_MINIMUM_SAVING_MS 1200U
 
+uint32_t building_clock_worker_walk_elapsed(const building_clock_worker_t* worker, uint64_t end_ms, uint32_t elapsed_ms) {
+    if (end_ms < elapsed_ms)
+        return elapsed_ms;
+    const uint64_t start_ms = end_ms - elapsed_ms;
+    if (worker->drunk_until_ms <= start_ms)
+        return elapsed_ms;
+    const uint64_t slow_end = worker->drunk_until_ms < end_ms ? worker->drunk_until_ms : end_ms;
+    const uint32_t slow_ms = (uint32_t)(slow_end - start_ms);
+    return elapsed_ms - slow_ms + (uint32_t)(slow_end / BUILDING_CLOCK_DRUNK_WALK_FACTOR - start_ms / BUILDING_CLOCK_DRUNK_WALK_FACTOR);
+}
+
 static const building_clock_transition_pacing_t s_default_transition_pacing = {
     .advance_preparation_ms = 20000U,
     .advance_evacuation_check_ms = 1000U,
@@ -667,7 +678,9 @@ static bool advance_platform_activity(building_clock_simulation_t* simulation, c
         destination = worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_APPROACH ? p : (building_clock_point_t){cart->destination_x, p.y};
         destination.x = (int16_t)(destination.x - push_direction * 12);
     }
-    const uint32_t total = elapsed_ms + worker->platform_motion_remainder_ms;
+    const uint32_t movement_ms =
+        worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_PUSH ? elapsed_ms : building_clock_worker_walk_elapsed(worker, simulation->state.elapsed_ms, elapsed_ms);
+    const uint32_t total = movement_ms + worker->platform_motion_remainder_ms;
     uint32_t distance = total / WALK_MS_PER_COST_UNIT;
     worker->platform_motion_remainder_ms = (uint8_t)(total % WALK_MS_PER_COST_UNIT);
     const int32_t dx = (int32_t)destination.x - worker->position.x;
@@ -1762,7 +1775,22 @@ static uint32_t advance_traversal(building_clock_simulation_t* simulation, const
     const building_clock_nav_edge_t* edge = &world->navigation.edges[edge_id];
     const uint32_t duration = traversal_duration(world, edge);
     const uint32_t remaining = duration - worker->state_elapsed_ms;
-    uint32_t consumed = available_ms < remaining ? available_ms : remaining;
+    const bool walking = worker->state == BUILDING_CLOCK_WORKER_WALK;
+    const uint32_t movement_ms = walking ? building_clock_worker_walk_elapsed(worker, simulation->state.elapsed_ms, available_ms) : available_ms;
+    uint32_t consumed = movement_ms < remaining ? movement_ms : remaining;
+    uint32_t wall_ms = consumed;
+    if (movement_ms != available_ms) {
+        wall_ms = available_ms;
+        if (consumed == remaining) {
+            /* Preserve unused real time when a slowed walk finishes mid-update.
+             * Traversal progress stays in its original nominal movement units. */
+            const uint64_t start = simulation->state.elapsed_ms - available_ms;
+            const uint64_t slow_end = worker->drunk_until_ms < simulation->state.elapsed_ms ? worker->drunk_until_ms : simulation->state.elapsed_ms;
+            const uint32_t slow_credit = (uint32_t)(slow_end / BUILDING_CLOCK_DRUNK_WALK_FACTOR - start / BUILDING_CLOCK_DRUNK_WALK_FACTOR);
+            wall_ms =
+                consumed <= slow_credit ? consumed * BUILDING_CLOCK_DRUNK_WALK_FACTOR - (uint32_t)(start % BUILDING_CLOCK_DRUNK_WALK_FACTOR) : (uint32_t)(slow_end - start) + consumed - slow_credit;
+        }
+    }
     bool following_paused = false;
     if (is_following_ladder(world, edge)) {
         const int32_t start_y = world->navigation.nodes[worker->current_node_id].position.y;
@@ -1815,7 +1843,7 @@ static uint32_t advance_traversal(building_clock_simulation_t* simulation, const
     }
     /* A follower consumes the update while holding its actual ladder position,
      * rather than replaying unused time or trying to enter the edge again. */
-    return following_paused ? available_ms : consumed;
+    return following_paused ? available_ms : wall_ms;
 }
 
 static void complete_current_job(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id) {

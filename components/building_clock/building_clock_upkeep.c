@@ -239,8 +239,8 @@ void building_clock_upkeep_interrupt(building_clock_simulation_t* simulation, co
     }
 }
 
-static bool walk_to(building_clock_worker_t* worker, building_clock_point_t point, uint32_t elapsed_ms) {
-    const uint32_t motion = worker->platform_motion_remainder_ms + elapsed_ms;
+static bool walk_to(building_clock_worker_t* worker, building_clock_point_t point, uint64_t end_ms, uint32_t elapsed_ms) {
+    const uint32_t motion = worker->platform_motion_remainder_ms + building_clock_worker_walk_elapsed(worker, end_ms, elapsed_ms);
     const int distance = abs(point.x - worker->position.x);
     int step = (int)(motion / BUILDING_CLOCK_WALK_MS_PER_UNIT);
     worker->platform_motion_remainder_ms = (uint8_t)(motion % BUILDING_CLOCK_WALK_MS_PER_UNIT);
@@ -262,7 +262,7 @@ bool building_clock_upkeep_advance(building_clock_simulation_t* simulation, cons
     worker->site_elapsed_ms = (uint16_t)(worker->site_elapsed_ms + elapsed_ms);
     switch (worker->site_phase) {
     case BUILDING_CLOCK_UPKEEP_FETCH:
-        if (walk_to(worker, station->tool_position, elapsed_ms)) {
+        if (walk_to(worker, station->tool_position, simulation->state.elapsed_ms, elapsed_ms)) {
             worker->site_phase = BUILDING_CLOCK_UPKEEP_PICK_UP;
             worker->site_elapsed_ms = 0U;
         }
@@ -275,7 +275,7 @@ bool building_clock_upkeep_advance(building_clock_simulation_t* simulation, cons
         }
         break;
     case BUILDING_CLOCK_UPKEEP_APPROACH:
-        if (walk_to(worker, worker->platform_activity_position, elapsed_ms)) {
+        if (walk_to(worker, worker->platform_activity_position, simulation->state.elapsed_ms, elapsed_ms)) {
             worker->site_phase = BUILDING_CLOCK_UPKEEP_WORK;
             worker->site_elapsed_ms = 0U;
         }
@@ -332,7 +332,7 @@ bool building_clock_upkeep_advance(building_clock_simulation_t* simulation, cons
         break;
     }
     case BUILDING_CLOCK_UPKEEP_RETURN_TOOL:
-        if (walk_to(worker, station->home, elapsed_ms)) {
+        if (walk_to(worker, station->home, simulation->state.elapsed_ms, elapsed_ms)) {
             worker->site_phase = BUILDING_CLOCK_UPKEEP_PUT_DOWN;
             worker->site_elapsed_ms = 0U;
         }
