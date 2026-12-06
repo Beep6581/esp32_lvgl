@@ -1,4 +1,5 @@
 #include "building_clock_generator.h"
+#include "building_clock_random.h"
 #include "building_clock_runtime_navigation.h"
 #include "building_clock_world_selection.h"
 
@@ -331,6 +332,95 @@ static void test_accepted_world_integration(void) {
     printf("  maximum search: %u settled nodes, %u examined edge entries\n", stats.maximum_settled_nodes, stats.maximum_examined_edges);
 }
 
+/* Frozen pre-optimization answers cover direction, parallel/equal-cost edges,
+ * load restrictions, machinery and every combination of two temporary sets.
+ * Hash only semantic results, not padding or implementation work counters. */
+static void hash_value(uint64_t* hash, uint32_t value) {
+    for (unsigned byte = 0; byte < 4U; byte++) {
+        *hash ^= value & 255U;
+        *hash *= UINT64_C(1099511628211);
+        value >>= 8U;
+    }
+}
+
+static void test_route_selection_vectors(void) {
+    building_clock_random_t random;
+    building_clock_random_init(&random, UINT64_C(0xa4093822299f31d0));
+    uint64_t hash = UINT64_C(14695981039346656037);
+    unsigned queries = 0;
+    for (uint8_t sample = 0; sample < 9U; sample++) {
+        building_clock_world_t world;
+        initialize_graph(&world, (uint8_t)(16U + sample * 12U));
+        world.temp_attachment_set_count = 2;
+        while (world.navigation.edge_count < BUILDING_CLOCK_MAX_NAV_EDGES) {
+            const uint8_t from = (uint8_t)building_clock_random_bounded(&random, world.navigation.node_count);
+            const uint8_t to = (uint8_t)building_clock_random_bounded(&random, world.navigation.node_count);
+            if (from == to)
+                continue;
+            const uint8_t flags = (uint8_t)building_clock_random_bounded(&random, 8);
+            const building_clock_nav_edge_kind_t kind = (building_clock_nav_edge_kind_t)building_clock_random_bounded(&random, 5);
+            add_edge(&world, from, to, kind, (uint16_t)building_clock_random_range(&random, 1, 13), 1, flags, (uint8_t)building_clock_random_bounded(&random, 2));
+        }
+        const building_clock_world_t original = world;
+        building_clock_navigation_runtime_t runtime;
+        building_clock_navigation_runtime_init(&runtime);
+        for (uint8_t mask = 0; mask < 4U; mask++) {
+            runtime.active_temp_attachment_mask = mask;
+            for (uint8_t flags = 0; flags < 8U; flags++) {
+                for (unsigned pair = 0; pair < 64U; pair++) {
+                    const building_clock_route_request_t request = {
+                        .start_node_id = (uint8_t)building_clock_random_bounded(&random, world.navigation.node_count),
+                        .destination_node_id = (uint8_t)building_clock_random_bounded(&random, world.navigation.node_count),
+                        .allow_temporary_connections = (flags & 1U) != 0,
+                        .carries_large_load = (flags & 2U) != 0,
+                        .allow_machinery_edges = (flags & 4U) != 0,
+                    };
+                    building_clock_route_t route;
+                    hash_value(&hash, (uint32_t)building_clock_find_route(&world, &runtime, &request, &route));
+                    hash_value(&hash, route.total_cost);
+                    hash_value(&hash, route.node_count);
+                    hash_value(&hash, route.edge_count);
+                    hash_value(&hash, route.settled_node_count);
+                    for (uint8_t i = 0; i < route.node_count; i++)
+                        hash_value(&hash, route.node_ids[i]);
+                    for (uint8_t i = 0; i < route.edge_count; i++)
+                        hash_value(&hash, route.edge_ids[i]);
+                    queries++;
+                }
+            }
+        }
+        expect_true(memcmp(&world, &original, sizeof(world)) == 0, "route vector batch leaves graph unchanged");
+    }
+    printf("Route-selection vectors: %u queries, hash=%016" PRIx64 "\n", queries, hash);
+    expect_true(hash == UINT64_C(0xe69259cb1c617e1f), "routes exactly match pre-optimization node/edge/cost answers");
+}
+
+static void test_adjacency_bounds_and_validation(void) {
+    building_clock_world_t world;
+    initialize_graph(&world, 2);
+    for (uint16_t edge = 0; edge < BUILDING_CLOCK_MAX_NAV_EDGES; edge++)
+        add_edge(&world, 0, 1, BUILDING_CLOCK_NAV_EDGE_WALK, 1, 1, BUILDING_CLOCK_NAV_EDGE_BIDIRECTIONAL, BUILDING_CLOCK_INVALID_ID);
+    building_clock_navigation_runtime_t runtime;
+    building_clock_navigation_runtime_init(&runtime);
+    building_clock_route_t route;
+    building_clock_route_request_t request = route_request(1, 0);
+    expect_true(building_clock_find_route(&world, &runtime, &request, &route) == BUILDING_CLOCK_ROUTE_OK && route.edge_ids[0] == 0,
+                "full-capacity reverse adjacency preserves lowest parallel edge ID");
+    expect_true(route.examined_edge_count == BUILDING_CLOCK_MAX_NAV_EDGES, "search examines only current node's outgoing entries");
+    world.navigation.edges[0].traversal_cost = 2;
+    expect_true(building_clock_find_route(&world, &runtime, &request, &route) == BUILDING_CLOCK_ROUTE_OK && route.edge_ids[0] == 1, "each query sees changed graph geometry without a retained index");
+    world.navigation.edges[0].from_node_id = 2;
+    expect_true(building_clock_find_route(&world, &runtime, &request, &route) == BUILDING_CLOCK_ROUTE_INVALID_GRAPH && route.node_count == 0, "invalid edge endpoint rejects whole graph");
+    world.navigation.edges[0].from_node_id = 0;
+    world.navigation.edges[0].capacity = 0;
+    expect_true(building_clock_find_route(&world, &runtime, &request, &route) == BUILDING_CLOCK_ROUTE_INVALID_GRAPH, "zero capacity rejects whole graph");
+    world.navigation.edges[0].capacity = 1;
+    world.navigation.edges[0].traversal_cost = 0;
+    expect_true(building_clock_find_route(&world, &runtime, &request, &route) == BUILDING_CLOCK_ROUTE_INVALID_GRAPH, "zero cost rejects whole graph");
+    world.navigation.edge_count = BUILDING_CLOCK_MAX_NAV_EDGES + 1U;
+    expect_true(building_clock_find_route(&world, &runtime, &request, &route) == BUILDING_CLOCK_ROUTE_INVALID_GRAPH, "oversize graph rejects before indexing");
+}
+
 int main(void) {
     test_basic_routes();
     test_constraints_and_machinery();
@@ -340,6 +430,8 @@ int main(void) {
     test_reservations();
     test_semantic_node_capacity();
     test_accepted_world_integration();
+    test_route_selection_vectors();
+    test_adjacency_bounds_and_validation();
 
     if (failures != 0U) {
         fprintf(stderr, "%u Building Clock runtime-navigation test(s) failed\n", failures);

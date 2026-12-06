@@ -27,7 +27,8 @@ typedef struct {
     uint8_t edge_count;
     uint8_t node_ids[BUILDING_CLOCK_MAX_ROUTE_NODES];
     uint16_t edge_ids[BUILDING_CLOCK_MAX_ROUTE_EDGES];
-    /* Bounded search diagnostics useful to host tests and profiling. */
+    /* Bounded search diagnostics. Examined entries are outgoing directed edges,
+     * not the separate one-pass graph validation/adjacency construction. */
     uint8_t settled_node_count;
     uint16_t examined_edge_count;
 } building_clock_route_t;

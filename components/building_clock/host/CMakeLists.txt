@@ -41,6 +41,11 @@ target_compile_options(building_clock_viewer PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(building_clock_viewer PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
 
 enable_testing()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME building_clock_serial_summary COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_builders_serial.py")
+    set_tests_properties(building_clock_serial_summary PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+endif()
 add_test(NAME building_clock_help COMMAND building_clock_viewer --help)
 set_tests_properties(building_clock_help PROPERTIES PASS_REGULAR_EXPRESSION "4 continuous")
 add_test(NAME building_clock_invalid_date COMMAND building_clock_viewer --clock-start 2100-02-29T14:37:40)
@@ -77,10 +82,15 @@ target_compile_options(building_clock_render_benchmark PRIVATE -O2 -Wall -Wextra
 target_link_options(building_clock_render_benchmark PRIVATE -Wl,--gc-sections)
 target_link_libraries(building_clock_render_benchmark PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
 
-# Same viewer inputs without rendering: CSV snapshots every 250 ms. Reuse the
-# simulation sources so there is no separate host-only behavior implementation.
+# Diagnostic targets reuse simulation sources, not a second behavior model.
 get_target_property(VIEWER_SOURCES building_clock_viewer SOURCES)
 list(REMOVE_ITEM VIEWER_SOURCES "building_clock_viewer.c")
+# GNU linker wrapping counts real route calls without touching production code.
+add_executable(building_clock_route_profile EXCLUDE_FROM_ALL "profile_building_clock_routes.c" ${VIEWER_SOURCES})
+target_include_directories(building_clock_route_profile PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
+target_compile_features(building_clock_route_profile PRIVATE c_std_11)
+target_compile_options(building_clock_route_profile PRIVATE -O2 -Wall -Wextra -Werror -UNDEBUG)
+target_link_options(building_clock_route_profile PRIVATE -Wl,--wrap=building_clock_find_route)
 add_executable(building_clock_render_tests "test_building_clock_render.c" ${VIEWER_SOURCES})
 target_include_directories(building_clock_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")
 target_compile_features(building_clock_render_tests PRIVATE c_std_11)

@@ -569,6 +569,34 @@ static void test_active_hazard_blocks_ordinary_route(void) {
     run_for(&simulation, &world, 500U, 50U);
 
     expect_true(simulation.state.jobs[job_id].status == BUILDING_CLOCK_JOB_PENDING && simulation.metrics.jobs_started == 0U, "ordinary worker is not assigned a route crossing an active hazard");
+    simulation.state.hazard_count = 0;
+    run_for(&simulation, &world, 1000U, 50U);
+    expect_true(simulation.state.jobs[job_id].status == BUILDING_CLOCK_JOB_COMPLETE, "a later assignment scan sees removed hazard rather than a stale cached rejection");
+}
+
+static void test_dispatch_cost_cache_capacity(void) {
+    building_clock_world_t world;
+    initialize_world(&world, 12);
+    add_spawn(&world, 0);
+    add_spawn(&world, 10);
+    add_spawn(&world, 11);
+    for (uint8_t node = 1; node <= 9U; node++)
+        add_edge(&world, 0, node, BUILDING_CLOCK_NAV_EDGE_WALK, 1, 3);
+    add_edge(&world, 10, 0, BUILDING_CLOCK_NAV_EDGE_WALK, 100, 3);
+    add_edge(&world, 11, 0, BUILDING_CLOCK_NAV_EDGE_WALK, 100, 3);
+    building_clock_simulation_t simulation;
+    expect_true(building_clock_simulation_init(&simulation, &world, 3) == BUILDING_CLOCK_SIMULATION_OK, "dispatch-cache capacity fixture initializes");
+    uint8_t last_job = BUILDING_CLOCK_INVALID_ID;
+    /* Two comparisons for each of nine destinations exceed the sixteen-entry
+     * local cache. Duplicate destinations also exercise primary-route reuse. */
+    for (uint8_t i = 0; i < 12U; i++) {
+        building_clock_simple_job_spec_t spec = job_spec(BUILDING_CLOCK_JOB_INSPECT, i < 3U ? 1U : (uint8_t)(i - 2U), 0, 100);
+        spec.priority = i == 11U ? 200 : 10;
+        expect_true(building_clock_simulation_add_job(&simulation, &world, &spec, &last_job) == BUILDING_CLOCK_SIMULATION_OK, "dispatch comparison job is queued");
+    }
+    run_for(&simulation, &world, 50, 50);
+    expect_true(simulation.state.workers[0].current_job_id == last_job, "cache saturation does not omit the last high-priority candidate");
+    expect_true(simulation.state.workers[0].route_node_ids[1] == 9, "winning full route remains correct after repeated pickup targets");
 }
 
 static uint8_t append_generated_targets(const building_clock_world_t* world, uint8_t targets[BUILDING_CLOCK_MAX_JOBS]) {
@@ -702,6 +730,7 @@ int main(void) {
     test_deterministic_replay_and_step_bound();
     test_machinery_route_is_not_assigned();
     test_active_hazard_blocks_ordinary_route();
+    test_dispatch_cost_cache_capacity();
     test_generated_world_integration();
     test_long_run();
 

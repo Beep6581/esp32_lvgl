@@ -22,6 +22,61 @@ Firmware integration and hardware metrics are documented in
 `docs/building_clock_visual_overhaul.md`. Choose Application -> Clock - Builders
 in ESP-IDF menuconfig. Linux controls and screenshot behavior remain unchanged.
 
+## Hardware trace diagnostics
+
+Firmware reports submission/raster/snapshot-lock/buffer-wait timings, simulation
+step timings, free heaps and stack headroom every five seconds. A `site:` line
+identifies clock time, current/target digits and lifecycle phases in that same
+window. These are elapsed wall times, not exclusive CPU utilization or optical
+LCD FPS. Simulation window maxima reset after logging; lifetime maxima do not.
+Reported backlog is the retained remainder *after* draining a simulation pass,
+not the peak lag during a long individual step.
+
+With the ESP-IDF Python environment active and no other serial monitor running:
+
+```sh
+mkdir -p build/builders_hardware_review
+python components/building_clock/host/capture_builders_serial.py \
+    --port /dev/ttyACM0 --reset --seconds 100 \
+    > build/builders_hardware_review/capture.log
+python components/building_clock/host/summarize_builders_serial.py \
+    build/builders_hardware_review/capture.log
+```
+
+`--reset` explicitly restarts the board using the installed esptool reset API.
+Omit it to observe an existing run without sending modem-control commands.
+Neither mode flashes firmware. The reader releases the port when it exits.
+The summarizer uses only the Python standard library. Completion intervals are
+bracketed by five-second observations, not exact event timestamps; first-project
+intervals require capture from a demo-clock boot with samples before rollover.
+Missing completion before the next target is reported as unknown, not forced.
+
+A separate Linux-only diagnostic counts real route calls and search work in
+each 50 ms quantum, without instrumenting firmware or changing simulation:
+
+```sh
+cmake --build build/building_clock_viewer --target building_clock_route_profile
+build/building_clock_viewer/building_clock_route_profile 0x6a09e667f3bcc909 \
+    > build/builders_hardware_review/routes.csv
+```
+
+It uses GNU linker wrapping and the same 1984-10-26 14:37:35 continuous clock
+input as the hardware single-digit fixture. CSV includes quanta with at least
+ten queries; stderr identifies the maximum-query quantum and aggregate work.
+`unique_queries` groups matching endpoints, traversal flags and active temporary
+mask within a quantum; it does not cache or change any request. Edge examinations
+now count outgoing adjacency entries, not the pre-optimization full-edge-list
+scans. Separate one-pass validation/index construction is not in that counter.
+Host CPU maxima include diagnostic overhead and are not ESP32 timing predictions.
+
+Runtime planning now builds a bounded adjacency index per query and reuses
+nearby-worker comparison costs only inside one read-only assignment scan. It
+keeps the original node/edge tie ordering; no cross-tick cache or retained
+planning state is introduced. See the handoff's planning-latency section for
+the measured hardware ablation, stack tradeoff and matched workload results.
+
+## Viewer
+
 The default view is uncluttered. Workers have hard hats, colored overalls and
 discrete walk/climb/tool animations; TAB restores seed, timing and lifecycle
 labels. Builders control their own ropes, spare crew walk to quiet

@@ -8,7 +8,7 @@ _Static_assert(BUILDING_CLOCK_MAX_WORKERS <= 16U, "reservation owner masks must 
 _Static_assert(BUILDING_CLOCK_MAX_TEMP_ATTACHMENT_SETS <= 16U, "temporary attachment mask must hold every attachment ID");
 _Static_assert(BUILDING_CLOCK_MAX_NAV_NODES <= UINT8_MAX, "route node IDs must fit uint8_t");
 _Static_assert(BUILDING_CLOCK_MAX_ROUTE_EDGES <= UINT8_MAX, "route edge count must fit uint8_t");
-_Static_assert(BUILDING_CLOCK_MAX_NAV_NODES* BUILDING_CLOCK_MAX_NAV_EDGES <= UINT16_MAX, "examined edge count must fit uint16_t");
+_Static_assert(2U * BUILDING_CLOCK_MAX_NAV_EDGES < UINT16_MAX, "adjacency IDs and examined edge count must fit uint16_t");
 
 typedef struct {
     uint32_t distance[BUILDING_CLOCK_MAX_NAV_NODES];
@@ -18,18 +18,37 @@ typedef struct {
     bool settled[BUILDING_CLOCK_MAX_NAV_NODES];
 } route_workspace_t;
 
+/* Local to a query: no world mutation, retained cache, or invalidation rules.
+ * Entry 2*edge is forward; 2*edge+1 is its optional reverse direction. */
+typedef struct {
+    uint16_t first[BUILDING_CLOCK_MAX_NAV_NODES];
+    uint16_t next[2U * BUILDING_CLOCK_MAX_NAV_EDGES];
+} route_adjacency_t;
+
 static bool graph_counts_valid(const building_clock_nav_graph_t* graph) {
     return graph->node_count <= BUILDING_CLOCK_MAX_NAV_NODES && graph->edge_count <= BUILDING_CLOCK_MAX_NAV_EDGES;
 }
 
-static bool graph_is_routable(const building_clock_nav_graph_t* graph) {
+static bool build_adjacency(const building_clock_nav_graph_t* graph, route_adjacency_t* adjacency) {
     if (!graph_counts_valid(graph)) {
         return false;
     }
-    for (uint16_t edge_id = 0U; edge_id < graph->edge_count; edge_id++) {
+    memset(adjacency->first, 0xff, sizeof(adjacency->first));
+    /* Prepending in reverse ID order retains ascending edge visitation, even
+     * for parallel edges and equal-cost paths. */
+    for (uint16_t remaining = graph->edge_count; remaining > 0U; remaining--) {
+        const uint16_t edge_id = (uint16_t)(remaining - 1U);
         const building_clock_nav_edge_t* edge = &graph->edges[edge_id];
         if (edge->from_node_id >= graph->node_count || edge->to_node_id >= graph->node_count || edge->from_node_id == edge->to_node_id || edge->traversal_cost == 0U || edge->capacity == 0U) {
             return false;
+        }
+        const uint16_t forward = (uint16_t)(2U * edge_id);
+        adjacency->next[forward] = adjacency->first[edge->from_node_id];
+        adjacency->first[edge->from_node_id] = forward;
+        if ((edge->flags & BUILDING_CLOCK_NAV_EDGE_BIDIRECTIONAL) != 0U) {
+            const uint16_t reverse = (uint16_t)(forward + 1U);
+            adjacency->next[reverse] = adjacency->first[edge->to_node_id];
+            adjacency->first[edge->to_node_id] = reverse;
         }
     }
     return true;
@@ -52,18 +71,6 @@ static bool edge_is_usable(const building_clock_nav_edge_t* edge, const building
         }
     }
     return true;
-}
-
-static bool edge_destination(const building_clock_nav_edge_t* edge, uint8_t current_node_id, uint8_t* destination_node_id) {
-    if (edge->from_node_id == current_node_id) {
-        *destination_node_id = edge->to_node_id;
-        return true;
-    }
-    if (edge->to_node_id == current_node_id && (edge->flags & BUILDING_CLOCK_NAV_EDGE_BIDIRECTIONAL) != 0U) {
-        *destination_node_id = edge->from_node_id;
-        return true;
-    }
-    return false;
 }
 
 static uint8_t select_next_node(const building_clock_nav_graph_t* graph, const route_workspace_t* workspace) {
@@ -163,7 +170,8 @@ building_clock_route_status_t building_clock_find_route(const building_clock_wor
         return BUILDING_CLOCK_ROUTE_INVALID_ARGUMENT;
     }
     const building_clock_nav_graph_t* graph = &world->navigation;
-    if (!graph_is_routable(graph)) {
+    route_adjacency_t adjacency;
+    if (!build_adjacency(graph, &adjacency)) {
         return BUILDING_CLOCK_ROUTE_INVALID_GRAPH;
     }
     if (request->start_node_id >= graph->node_count || request->destination_node_id >= graph->node_count) {
@@ -198,15 +206,15 @@ building_clock_route_status_t building_clock_find_route(const building_clock_wor
             return status;
         }
 
-        for (uint16_t edge_id = 0U; edge_id < graph->edge_count; edge_id++) {
+        for (uint16_t entry = adjacency.first[current]; entry != UINT16_MAX; entry = adjacency.next[entry]) {
+            const uint16_t edge_id = (uint16_t)(entry / 2U);
             route->examined_edge_count++;
             const building_clock_nav_edge_t* edge = &graph->edges[edge_id];
             if (!edge_is_usable(edge, runtime, request)) {
                 continue;
             }
-            uint8_t destination;
-            if (!edge_destination(edge, current, &destination) || destination >= graph->node_count || workspace.settled[destination] || edge->traversal_cost == 0U ||
-                workspace.distance[current] > UINT32_MAX - edge->traversal_cost) {
+            const uint8_t destination = (entry & 1U) != 0U ? edge->from_node_id : edge->to_node_id;
+            if (workspace.settled[destination] || workspace.distance[current] > UINT32_MAX - edge->traversal_cost) {
                 continue;
             }
             const uint32_t candidate_distance = workspace.distance[current] + edge->traversal_cost;

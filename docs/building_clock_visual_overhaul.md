@@ -1,7 +1,8 @@
 # Clock - Builders visual/gameplay status
 
-Reviewed 2026-12-02 on `buildclock`, with uncommitted minute-ahead preparation
-and real-time scheduling following recovery commit `a5f378b`. This handoff retains the animal
+Reviewed 2026-12-06 on `buildclock`, after shared-renderer/firmware integration
+commit `d05ac7b` and scheduling checkpoint `31e3a3b`, with an uncommitted
+planning-latency optimization. This handoff retains the animal
 story, selected character artwork, mixed crew and faster bottle throws. The
 previously failing ladder-junction regression passes the full 32-root animal
 batch. Living-site and reusable-crane behavior remains unchanged.
@@ -9,14 +10,14 @@ The character/site overhaul was committed in `4ccb755`; independent ropes,
 logistics and crane/date color corrections followed in `035220d`. This file
 describes the current viewer, not the superseded mandatory-tender model.
 See [the specification](building_clock_simulation.md) for architecture and
-design. The prior throughput document has been removed
-in the current worktree; its historical measurements are not regenerated here.
+design. The old standalone throughput document was retired; historical
+measurements remain below, with current matched reruns identified separately.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
 
 ## Shared RGB565 renderer and ESP32 app mode (2026-12-03)
 
-This uncommitted milestone follows `31e3a3b`. Gameplay, generator version,
+Committed in `d05ac7b`, following `31e3a3b`. Gameplay, generator version,
 capacities, speeds, actions and timing profiles are unchanged. Display timing,
 bounce buffers, two panel framebuffers, cache, PSRAM and LVGL configuration are
 unchanged. No dirty-region optimization is included.
@@ -39,8 +40,9 @@ unchanged. No dirty-region optimization is included.
 - `components/building_clock_app` wires the separate `APP_MODE_BUILDERS` choice.
   `main` only starts the existing direct panel path, starts the app and enables
   the backlight. Air Quality, diagnostics and the particle clock stay separate;
-  the repository default remains Air Quality and local sdkconfig remains the
-  particle clock. No touch/I2C/sensor initialization is added to Builders.
+  Kconfig's fallback is Air Quality, the checked-in sdkconfig.defaults selects
+  Screen Diagnostics, and local sdkconfig selects the particle clock. None of
+  these selections changed. No touch/I2C/sensor initialization is added to Builders.
 
 The firmware uses public ESP-IDF RGB APIs and the Flame Clock's conservative
 framebuffer-completion fence. It renders only into the reusable back buffer,
@@ -89,20 +91,25 @@ Compiler stack-usage reports are generated for Builders components: render task
 832 B own frames; nested calls and library/ISR overhead are additional.
 Hardware stack high-water values, not these individual frames, decide safety.
 
-Every five seconds, two concise serial lines report:
+Every five seconds, three concise serial lines now report:
 
 - submission FPS and number of distinct simulation instants presented;
 - mean/max full raster time, snapshot+mutex time and framebuffer-reuse wait;
 - presentation deadline overruns;
-- simulation step count/mean time, lifetime worst step, current/maximum retained
+- simulation step count/mean time, window/lifetime worst step, current/maximum retained
   backlog, late catch-up passes and errors;
 - free/largest internal heap block, free PSRAM, task stack high-water bytes and
-  worker/job/load slot use.
+  worker/job/load slot use;
+- semantic elapsed/clock time, current/target digits, lifecycle phases, falling
+  sections, loose debris, completed digits and route failures.
 
 Times are elapsed wall time including preemption/interrupts, not CPU utilization.
 FPS counts accepted submissions, not an independently measured optical display
 rate. High-water/backlog maxima are labeled lifetime; rendering maxima reset
-each log window. Instrumentation has no per-frame serial logging.
+each log window. Instrumentation has no per-frame serial logging. The extra
+window maximum and semantic line are diagnostic additions after `d05ac7b`, not
+gameplay changes. The backlog counter is sampled after draining each simulation
+pass; it does not measure transient lag during an expensive step.
 
 ### Verification and visual evidence
 
@@ -168,8 +175,8 @@ Builders, optionally choose a fixed seed, then `idf.py build`. No fullclean or
 display-setting changes are required.
 
 This session also keeps an isolated Builders configuration/build at
-`build/builders_firmware` (fixed seed `0x6a09e667f3bcc909`, 50 ms presentation,
-explicit profiling clock starting at 14:37:35),
+`build/builders_firmware` (fixed seeds, 50 ms presentation and explicit
+profiling clock inputs),
 without changing the original local application selection. Once the device is
 visible, use the configured build directory explicitly:
 
@@ -178,16 +185,303 @@ idf.py -B build/builders_firmware -p /dev/ttyACM0 flash monitor
 ```
 
 Startup framebuffer/bounce/task allocation and initial stack headroom passed.
-Next record
-quiet-site, ordinary single-digit, multi-digit and midnight render/wait/lag
-metrics and visually check tearing/corruption. Only after these measurements
-should presentation pacing, dirty regions or other rendering optimizations be
-considered. RGB bandwidth, PSRAM contention and startup SRAM remain measured-
-hardware questions, not extrapolated host guarantees. Continuation point:
-collect longer logs through rollover/collapse/rebuild on this unchanged build,
-then representative other seeds and multi-digit starts. Review the measured
-simulation/lock burst before proposing any optimization. Changes remain
-uncommitted on buildclock; do not commit without instruction.
+The December 6 follow-up below extends serial coverage through transitions.
+Optical tearing/corruption checks still require observation of the actual LCD.
+No presentation pacing, dirty-region or simulation optimization is included in
+this diagnostic follow-up. Changes after `d05ac7b` remain uncommitted.
+
+## Extended ESP32 serial profiling (2026-12-06)
+
+This is the pre-optimization measurement checkpoint. The following planning
+section reports the implemented optimization; rendering and gameplay are unchanged.
+Only firmware diagnostic fields/logs and host capture/summary/route-count tools
+were added. The board was running Air Quality when inspected; it was explicitly
+reflashed with isolated Builders profiles. Repository app defaults and ordinary
+local sdkconfig were not changed. All captures verify the actual boot seed,
+family and profile time rather than assuming a filename identifies an image.
+
+### Five-family single-digit runs
+
+Each run captures 100 wall seconds from reset, with 19 complete metric windows
+(about 95.9 seconds). The clock starts at 14:37:35, advances naturally through
+14:38 and begins the next transition at 14:39. Generator version 6, attempt 0,
+six initial workers with normal relief, 50 ms simulation and presentation,
+full redraw, MIN HBP 54Hz/16.6 MHz, PSRAM 80 MHz/XIP and 64 KiB/64-byte cache
+are unchanged. Measurements include preparation, collapse, recovery, rebuild,
+stable activity and the next minute's early construction.
+
+Times below are milliseconds except completion, which is seconds after the
+first minute boundary. Parenthesized lower limits are last negative samples;
+brackets are first positive samples. Five-second logs do not provide exact
+recognition/completion timestamps.
+
+| Family / root seed | Mean raster window range | Max raster | Max simulation quantum | Max snapshot + lock | Recognizable interval | Fully stable interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lower `2827ef2c6643fe98` | 27.19-27.93 | 30.17 | 54.90 | 55.50 | (35.60, 40.65] | (40.65, 45.70] |
+| Bridge `44b05394719c3d48` | 26.63-27.72 | 29.96 | 125.56 | 125.49 | (35.60, 40.65] | (40.65, 45.70] |
+| Loop `6a09e667f3bcc909` | 26.94-28.27 | 30.95 | 142.73 | 142.55 | (30.50, 35.55] | (35.55, 40.60] |
+| Towers `811f470770313572` | 26.57-27.51 | 29.71 | 67.45 | 67.46 | (30.55, 35.60] | (35.60, 40.65] |
+| Central `a678d9daf251c133` | 24.86-26.15 | 29.12 | 61.62 | 60.55 | (30.55, 35.60] | (40.65, 45.70] |
+
+Every window reports 19.9-20.0 accepted submissions/s. Late frames total
+3/4/6/4/2 respectively: stable average FPS is not hitch-free animation. Buffer
+reuse waiting peaks at 15.80 ms across these five captures. All five first
+projects finish before the next minute; this tiny fixture set is not a new
+32-root throughput benchmark or a universal completion guarantee.
+
+Across those runs internal free heap stays exactly 93759 B (largest block
+47104 B), and free PSRAM stays exactly 6702824 B. Minimum free stacks are
+4740 B simulation / 5804 B renderer; startup reports 1456 B. Context sizes
+remain 11872 B internal plus 19280 B PSRAM scene/world and two 8192 B task
+stacks. No third framebuffer, per-frame allocation or per-brick state was added.
+No fatal logs, simulation errors or route failures occur in these captures.
+Post-drain retained remainder peaks at 48 ms; the longer simulation quantum
+costs above still represent real transient lag and snapshot blocking.
+
+### Multi-digit and midnight continuity
+
+Two additional 180-second captures use the central root above, starting at
+14:59:35 and 23:59:35. Each advances through three natural minute boundaries
+without resetting workers, holding a target or forcing completion.
+
+| Starting clock | Mean raster window range (ms) | Max raster (ms) | Max simulation quantum (ms) | Max snapshot + lock (ms) | Late frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14:59:35 | 22.96-25.78 | 27.48 | 56.90 | 57.50 | 4 |
+| 23:59:35 | 22.07-25.92 | 27.97 | 49.39 | 49.11 | 2 |
+
+Both retain 19.9-20.0 submissions/s, identical flat free heaps and zero logged
+simulation/route errors, fatal errors or late catch-up passes. Minimum free
+simulation stack decreases to 4420 B with the heavier workload; renderer free
+stack stays at least 5852 B. Normal relief expands the crew to nine workers.
+These are observed stack margins, not proof against every future call path.
+
+Neither first multi-digit project is fully complete at the following minute.
+This is the existing central-world construction-throughput limitation, not a
+renderer-induced clock freeze. Obsolete units are retargeted while unchanged
+projects continue. The three-digit fixture is fully stable at 15:01:56 before
+starting 15:02. In the midnight fixture, the 00:01:56 sample has one digit still
+FINISHING; by 00:02:01 all four earlier digit completions are counted, previous
+current time is promoted to 00:01 and the new units collapse is underway.
+Five-second sampling cannot resolve the brief interval between these events.
+Neither project is reported as an on-time 15:00/00:00 completion.
+
+The seven captures total 833.31 seconds of complete logged windows, with 25
+late presentations. They qualify a useful spread of short target workloads,
+not long-term on-device reliability or a newly sampled 90% throughput rate.
+
+### Planning bursts, not a raster-only bottleneck
+
+A Linux-only linker wrapper counts calls to the unchanged real route finder
+for the same continuous input sequence. Peak query counts per 50 ms quantum:
+
+| Family | Simulation instant | Route queries | Edge-list examinations in that quantum |
+| --- | ---: | ---: | ---: |
+| Lower | 66.700 s | 60 | 250624 |
+| Bridge | 88.800 s | 151 | 574695 |
+| Loop | 88.650 s | 150 | 673569 |
+| Towers | 5.950 s | 46 | 202400 |
+| Central | 67.550 s | 59 | 289212 |
+
+The loop/bridge bursts fall in the same early-clearing window as their largest
+hardware simulation/snapshot stalls. This supports a planning-work explanation;
+it is not exclusive target-cycle attribution or proof that routing accounts
+for every microsecond. Host counts do not estimate ESP32 execution time.
+
+`building_clock_simulation.c:assign_job` evaluates candidate jobs and compares
+other workers using repeated route searches. The weighted finder in
+`building_clock_runtime_navigation.c:building_clock_find_route` scans the full
+edge array for each settled node. Edge examinations count those scans, not
+unique edges. Simulation owns the snapshot mutex while stepping, so expensive
+planning can stall presentation even though normal rasterization stays below
+the 50 ms frame budget.
+
+Recommended next investigation: attribute/reuse repeated dispatch route-cost
+queries, then consider a bounded adjacency index preserving existing ID/tie
+order. Any cache must respect active temporary connections, traversal flags
+and hazards. Reducing snapshot lock coupling could protect presentation but
+would not remove expensive simulation work. Do not start with dirty rectangles
+or change LCD/cache/timing settings to address this measured planning latency.
+No such optimization was implemented at this baseline checkpoint.
+
+Verification: 20/20 core tests and 19/19 viewer/diagnostic CTest entries pass;
+the new summary entry runs three host-only fixture tests. Firmware profile
+builds and verified flashes pass. New diagnostic C passes strict conversion
+and shadow warnings, and changed C passes clang-format/ASCII/diff checks.
+The full IDF build retains unused-static-function warnings in the SDK's
+FreeRTOS `atomic.h`; no changed project source warnings were found. The prior
+480-case throughput/fidelity results are not rerun or relabeled as new results,
+because no simulation or renderer code changed.
+
+Evidence is ignored and repository-local under `build/builders_hardware_review`:
+`*_single.log`, `central_rollover.log`, `central_midnight.log`,
+`all_summary.json`, `routes_*.csv`, `routes_*_peak.txt`,
+firmware build/verified-flash logs and test outputs. Host README documents the
+capture/summarizer and optional `building_clock_route_profile` target. Serial
+profiling cannot detect optical corruption/tearing; no camera capture of the
+LCD was available. These minutes of target traces do not replace the earlier
+host day/week reliability runs or constitute a 24-hour hardware qualification.
+
+The serial reader has exited and released the port. The device remains on the
+last isolated central-seed profiling image: demo date 1984-10-26, boot time
+23:59:35, then ordinary continuous minute progression. This is intentionally
+not synchronized wall time. The ordinary local sdkconfig still selects the
+particle clock. The following section completes the planning-latency follow-up;
+rendering optimization remains deferred. Changes remain uncommitted for review.
+
+## Planning latency optimization (2026-12-06)
+
+### Selected implementation and alternatives
+
+The loop fixture's busiest 50 ms quantum (simulation instant 88.650 seconds)
+made 150 searches but only 13 distinct requests, including endpoints, traversal
+flags and active temporary mask. Across the 100-second run there were 604
+queries, versus 168 unique request/quantum combinations. Job dispatch repeatedly
+compared the same workers and pickup destinations. Each search also scanned the
+entire edge array after every settled node, even when only two edges left it.
+
+Two bounded changes were selected:
+
+- `building_clock_runtime_navigation.c` constructs an adjacency index during
+  the existing graph-validation pass. It is local to each query, not stored in
+  the immutable world or simulation. Forward/reverse entries retain ascending
+  edge IDs; weighted Dijkstra, node selection, predecessor/hop/edge tie rules,
+  traversal constraints and error results are unchanged. Only outgoing entries
+  are searched. A graph change or temporary-mask change needs no invalidation.
+- `building_clock_simulation.c:assign_job` reuses a full primary route for
+  consecutive matching destinations. A sixteen-entry local table also reuses
+  safe travel durations for nearby-worker comparisons, including failed/unsafe
+  comparisons. It exists only during that read-only candidate scan, while
+  geometry, hazards and temporary activation cannot change. Eligibility,
+  occupancy, release timing, priorities and worker-ID ties are still evaluated
+  normally. Saturation falls back to searching, never omitting a candidate.
+
+This deliberately does not cache across assignments or simulation quanta.
+A broader cache could remove more of the remaining duplicate queries, but
+would need extra state/lifetime and invalidation rules as workers move, hazards
+change or temporary connections activate. A permanently stored adjacency index
+would add world/replay storage to save a small setup pass. A heap-based search
+would add another ordering implementation for a graph of at most 112 nodes.
+Neither was needed to achieve the measured reduction, so the existing linear
+node selection remains. No planner budget, deferred job decision, task-priority
+change, faster worker, rendering optimization or higher animation rate is used.
+
+### Measured ablation and work reduction
+
+Matched loop-root hardware captures use the same 14:37:35 start, 100-second
+duration, full redraw and 50 ms presentation as the baseline above:
+
+| Implementation | Worst simulation quantum (ms) | Worst snapshot + lock (ms) | Late presentations |
+| --- | ---: | ---: | ---: |
+| Original | 142.725 | 142.548 | 6 |
+| Adjacency only | 55.131 | 55.496 | 1 |
+| Adjacency + local dispatch reuse | 25.684 | 25.405 | 1 |
+
+The combined loop maximum falls 82.0%. The primary hotspot drops from 150 to
+68 searches, from 6819 to 2962 settled nodes, and from 673569 full-list edge
+examinations to 6138 outgoing-entry examinations. Whole-run queries fall
+604 -> 329. The new edge counter excludes the separate one-pass validation/
+index construction; it must not be interpreted as a 99% execution-time saving.
+Host CPU maxima include wrapper/unique-count instrumentation and are not used
+as target timing predictions.
+
+The bridge hotspot likewise drops from 151 to 58 searches. Further hardware
+comparisons use the same five roots, profile times and durations as the baseline.
+Exact completion intervals can shift by a 50 ms sample because rendering and
+simulation phase alignment is not fixed; semantic input timings do not change.
+
+All seven matched hardware repeats are complete. Single-digit captures last
+100 wall seconds; three-digit/midnight captures last 180 seconds, retaining the
+natural unfinished-minute updates. The baseline image/logs are from the prior
+measurement pass, not an assumed host-to-target extrapolation.
+
+| Workload | Worst simulation quantum before -> after (ms) | Worst snapshot + lock before -> after (ms) | Late presentations before -> after |
+| --- | ---: | ---: | ---: |
+| Lower single | 54.896 -> 10.687 | 55.496 -> 10.568 | 3 -> 0 |
+| Bridge single | 125.557 -> 19.596 | 125.493 -> 19.309 | 4 -> 0 |
+| Loop single | 142.725 -> 25.684 | 142.548 -> 25.405 | 6 -> 1 |
+| Towers single | 67.445 -> 15.894 | 67.457 -> 15.635 | 4 -> 0 |
+| Central single | 61.620 -> 8.731 | 60.545 -> 7.446 | 2 -> 0 |
+| Central 14:59 -> 15:00 | 56.902 -> 14.377 | 57.496 -> 14.158 | 4 -> 0 |
+| Central 23:59 -> 00:00 | 49.391 -> 12.175 | 49.112 -> 11.892 | 2 -> 0 |
+
+The seven optimized captures contain 833.31 seconds of complete metric windows.
+Their combined late count falls 25 -> 1; worst step falls 82.0%. Submission FPS
+stays 19.9-20.0. Full-raster window means remain 21.98-28.19 ms (maximum raster
+30.307 ms), rather than being optimized in this change. One late presentation
+remains: reduced stalls are not a promise of perfect deadlines or optical FPS.
+These are observed maxima for matched fixtures, not a proof of worst-case
+timing across all possible seeds, activity histories or external interrupts.
+
+There are no logged simulation/route errors, fatal errors or late catch-up
+passes. Heavier projects still miss their first minute where they did before;
+targets continue advancing and later construction completes normally. The
+optimization does not accelerate traversal/actions, improve construction's
+simulated-time throughput, force milestones or conceal the central-world
+logistics limitation. Full redraw, 50 ms presentation/simulation, task settings,
+LCD/buffering/cache/PSRAM settings and all other application modes are untouched.
+
+### Memory and correctness
+
+The adjacency index is 992 bytes of fixed query-local scratch. Compiler target
+stack frames for `building_clock_find_route` change 1200 -> 2192 bytes; dispatch
+changes 1200 -> 1328 bytes. The local comparison table itself is 132 bytes;
+compiler slot reuse makes the dispatch frame increase 128 bytes. These own-frame
+measurements do not replace nested-call hardware high-water measurements.
+There is no persistent cache, heap allocation, model/world/snapshot size change
+or task-stack-size increase. Existing internal/PSRAM ownership is unchanged.
+Measured loop free-stack headroom changes 4740 -> 3620 bytes, spending 1120
+bytes of the existing 8192-byte stack. Across all optimized fixtures the lowest
+free stacks are 3428 bytes simulation and 5804 bytes renderer; startup still
+reports 1456 bytes. No extra task-stack allocation was made. Internal free heap
+stays 93759 bytes and free PSRAM 6702824 bytes throughout every matched capture.
+Firmware context storage remains 11872 bytes internal plus 19280 bytes PSRAM.
+
+Verification performed:
+
+- 20 core and 19 viewer/diagnostic CTest entries pass.
+- 18432 fixed route queries recorded against the original implementation retain
+  semantic hash `e69259cb1c617e1f` (status, costs, nodes, edges and settled-node
+  counts; no padding or implementation-specific edge-examination counts).
+  Fixtures include directed/parallel/equal-cost edges, machinery/load flags,
+  temporary activation combinations and full node/edge capacities.
+- Focused tests cover maximum reverse adjacency, invalid graphs, changed graph
+  contents between queries, dispatch-cache saturation and removed hazards.
+- ASan/UBSan navigation and worker tests pass. LeakSanitizer cannot complete
+  inside the sandbox's ptrace layer; the same binaries pass outside it with
+  leak detection enabled. No sanitizer suppression was added to project code.
+- Preserved baseline/new SDL runs compare 1068 native RGB565-derived frames
+  with zero differing pixels: five 100-second single-digit sequences, two
+  180-second multi-digit/midnight sequences at 1-second sampling, plus 201
+  consecutive 50 ms frames around the loop planning hotspot.
+- The complete 32-root/480-case throughput output is byte-identical to the
+  preserved integration result, including 87/96 (90.6%) single-digit <=60 s
+  with six plus relief. The minute-ahead benchmark is also rerun; these are
+  gameplay-throughput checks, not CPU-latency measurements.
+- Separate old/new headless binaries each run five families for 24 continuous
+  hours with replay and ownership/recovery invariants. All 136 non-CPU hourly,
+  result, distribution, drain and size summary lines match exactly. This
+  harness uses immediate minute inputs, not the forecast-controller day test;
+  its 6029/6475 single-digit-minute result is not the separate 6031/6475 figure
+  in the historical prepared-clock experiment. No state was reset at rollover.
+
+Evidence is repository-local and ignored under `build/builders_planning`:
+baseline executable/source copies, before/after profile logs, route-count CSVs,
+`visual_comparison.log`, `core_tests.log`, `viewer_tests.log`,
+`sanitizers_verified.log`, `throughput.log`, `preparation_benchmark.log`, and
+matched `continuous_semantics.txt` files. Rendering/display settings are unchanged.
+`matched_summary.json` contains before/after metrics and sampled timelines for
+all seven fixtures. Strict changed-C compilation (including conversion/shadow
+warnings), clang-format, ASCII and diff checks pass. The final Builders firmware
+build/flash succeeds; full builds still report the SDK `atomic.h` unused-static
+warnings noted above, with no changed-source warnings found.
+
+The serial reader has exited and released the port. The device remains on the
+optimized central-root midnight profile (boot demo time 23:59:35, then continuous
+minutes), not synchronized wall time. Source/config changes remain uncommitted
+on `buildclock`; the ordinary local sdkconfig still selects the particle clock.
+Planning optimization is complete for this milestone. Renderer optimization,
+higher animation frequency and broader on-device long-run qualification remain
+separate work, not silently started here.
 
 ## Minute-ahead preparation and real-time scheduling (2026-12-02)
 

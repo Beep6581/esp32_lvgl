@@ -1,8 +1,8 @@
 # Building Clock Simulation Specification
 
 Status: approved design direction plus current implementation notes.
-Reviewed on `buildclock`, 2026-12-03, with an uncommitted shared-renderer and
-firmware integration change following scheduling checkpoint `31e3a3b`.
+Reviewed on `buildclock`, 2026-12-06, after shared-renderer/firmware integration
+checkpoint `d05ac7b`, with hardware profiling and planning-latency optimization.
 
 ## Current implementation and ChatGPT handoff
 
@@ -17,13 +17,19 @@ Requirements expressed as future goals are not claims of implemented behavior.
   reservations and spaced permanent-ladder following, workers/jobs/material
   kits, complete collapse/rebuild, safe unfinished rollover, semantic snapshots
   and the SDL2 viewer. Builders manage their own ropes; tending is optional.
+- Runtime routes now use a query-local adjacency index, preserving the original
+  weighted search and node/edge tie ordering. Assignment scans reuse one primary
+  route plus a bounded table of nearby-worker comparison costs. No retained
+  cache, model/capacity changes or scheduling-policy changes were introduced.
+  See the visual report's planning-latency section for measured worst-case gains
+  and the additional stack requirement.
 - Stable-site behavior now belongs to the simulation, not viewer-fed jobs:
   shared maintenance kits, actual dust patches, girder servicing, beam checks,
   brief paired drawing reviews and tea stops. These bounded platform excursions
   yield to recovery, construction and hazards without teleporting workers/tools.
 - The last full 32-root single-digit benchmark achieved 87/96 (90.6%)
   fully stable within 60 seconds with six plus relief (fixed nine: 92/96).
-  The 32-root benchmark was rerun with accidents implemented and retains those
+  The 32-root benchmark was rerun after planning optimization and retains those
   results. Automatic accidents cannot begin during construction. Earlier 89/96
   and 93/96 figures are historical.
   This is not a guarantee for arbitrary worlds or multi-digit changes.
@@ -39,12 +45,12 @@ Requirements expressed as future goals are not claims of implemented behavior.
   on roof receiving trestles; manual transport remains the default/fallback.
   Lifts, structural-kit cart delivery and worker rides remain deferred.
 - The current `idf.py build` succeeds with a repository-local component cache;
-  installed dependencies and hardware configuration were not changed. Nothing
-  was flashed.
+  installed dependencies and hardware configuration were not changed.
   Building Clock now has a separate firmware app mode and a shared RGB565
-  renderer. The device was flashed and runs at about 20 submission FPS in an
-  initial serial smoke test; the user confirmed the on-device artwork looks
-  good. Extended transition profiling remains pending. Other modes remain available.
+  renderer. The device was flashed and runs at about 20 submission FPS in
+  serial profiling; the user confirmed the on-device artwork looks good.
+  Extended transition measurements and planning-latency findings are in the
+  visual report. Other modes remain available.
   A portable UTC/local-calendar controller now supplies minute-ahead forecasts,
   route-derived advance evacuation and boundary-only retargeting. The viewer's
   continuous mode uses it; --live-clock samples host time/zone, --clock-start
@@ -57,7 +63,7 @@ Requirements expressed as future goals are not claims of implemented behavior.
   own task; do not treat older diagnostic recommendations as an active request.
 - The independent cat-and-mouse story, selected C4-D grey/purple cat, original
   lavender-whiskered mouse and mixed hard-hat/flat-cap crew are implemented.
-  All 20 core tests, eighteen viewer tests and the 32-root animal regression pass. See the
+  All 20 core tests, nineteen viewer/diagnostic tests and the 32-root animal regression pass. See the
   visual report for the ladder-clearance correction and verification limits.
   Bottle throwing now takes 125 ms after the unchanged 250 ms lowering motion;
   actual release timing follows the shared animation constants.
@@ -77,10 +83,10 @@ Requirements expressed as future goals are not claims of implemented behavior.
   temporary edges or machinery. A target/plan change invalidates it. Failed
   assessments still use the normal temporary-access lifecycle. Two booleans
   occupy existing per-digit padding; context/state/snapshot sizes are unchanged.
-- The current core suite is 20 tests; viewer suite is 18. The optimized-build
+- The current core suite is 20 tests; viewer/diagnostic suite is 19. The optimized-build
   transition-statistics test now compares fields instead of struct padding.
   Simulation replay still compares complete contexts. Firmware build passes;
-  hardware startup/short-run metrics are recorded, not full qualification. Calendar/clock behavior is
+  hardware startup/transition metrics are recorded, not full qualification. Calendar/clock behavior is
   now host-tested through the same portable controller intended for firmware.
 
 Minute-ahead timing results and the deliberately exposed tradeoffs are in the
@@ -1428,8 +1434,9 @@ choreography.
 ## 23. Implementation sequence
 
 Steps 1-14 and the initial renderer in step 15 are implemented, with subsequent
-visual/throughput refinements. Hardware profiling/acceptance in step 15 remains
-pending. The UTC/calendar and advance scheduler are wired to existing system
+visual/throughput refinements. Initial and transition hardware profiling in
+step 15 are recorded; longer target qualification and final artistic acceptance
+remain. The UTC/calendar and advance scheduler are wired to existing system
 time in firmware; acquiring that time over network/RTC, full machinery coverage
 and final minute choreography are not implied complete by this sequence.
 
