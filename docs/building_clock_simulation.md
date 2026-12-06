@@ -202,7 +202,37 @@ Drunkenness doubles spontaneous exposure/selection, not its conditional fall
 chance as well. A physical hit has no random initiation, so only its conditional
 fall chance doubles, capped at 950/1000 to preserve possible recovery. Legacy
 direct fatal accidents retain their existing separate exposure rule. Head and
-body hits are distinct records; retaliation is not implemented.
+body hits are distinct records. Rare head-hit retaliation is implemented below.
+
+### Rare retaliation
+
+One bounded interaction record can remember the head-hit worker and the actual
+thrower, with both roster incarnations. The thrower's incarnation is captured
+when the bottle is released, so neither an old projectile nor a pending grudge
+can target a replacement in the same slot. The default opportunity is 20/1000
+qualifying head contacts, configured by `retaliation_per_mille` in the incident
+policy; zero disables new opportunities. Body hits never initiate retaliation.
+
+The sequence waits for balance recovery, then requires quiet conditions and
+both original workers free of jobs, cargo, ropes, equipment and active routes.
+It releases incidental upkeep/tool claims, holds the thrower in place, shows a
+700 ms anger reaction, and approaches over real platforms and existing permanent
+walk/climb routes. Machinery rides are not assumed available. The final approach
+keeps the figures 10-16 units apart. No runtime connections are invented.
+
+Striking uses 7-21 deterministic repetitions at 240 ms each, followed by an
+800 ms fall/bleed pose. The platform death then enters the existing single
+accident aftermath, opaque angel/demon and physical replacement flow. Knife,
+flinches and blood are derived presentation, not simulated weapon/particle
+entities. No persistent health or generic combat system is introduced.
+
+Construction, preparation, hazards, identity/presence changes, occupation or
+another balance reaction cancel before death. Unreachable approaches and a
+30-second overall timeout also cancel. Occupied edges finish through normal
+navigation and release their reservations. Interrupted nonfatal poses do not
+leave a persistent injury. Once death is committed, replacement/afterlife must
+finish even if a minute changes. Retaliation has no drunkenness multiplier.
+Normal accident/balance probabilities and one-third drunken walking are intact.
 
 Version 6 removes generated standalone vertical support girders and their
 drawing code. Platforms/girders are horizontal; yellow ladders provide vertical

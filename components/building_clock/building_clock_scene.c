@@ -13,6 +13,10 @@ static bool world_counts_are_valid(const building_clock_world_t* world) {
 }
 
 static bool state_counts_are_valid(const building_clock_world_t* world, const building_clock_simulation_state_t* state) {
+    const building_clock_retaliation_t* r = &state->retaliation;
+    if (r->phase > BUILDING_CLOCK_RETALIATION_FALL || (r->phase != BUILDING_CLOCK_RETALIATION_IDLE && (r->attacker_id >= state->worker_count || r->thrower_id >= state->worker_count ||
+                                                                                                       r->attacker_id == r->thrower_id || r->repetitions < 7U || r->repetitions > 21U)))
+        return false;
     const building_clock_preparation_t* preparation = &state->preparation;
     if (state->worker_count > BUILDING_CLOCK_MAX_WORKERS || preparation->hour > 23U || preparation->minute > 59U || preparation->prepared_mask > 15U || preparation->evacuating_mask > 15U ||
         (preparation->added_hazard_mask & preparation->evacuating_mask) != preparation->added_hazard_mask || (preparation->positioned_worker_mask >> state->worker_count) != 0U) {
@@ -196,6 +200,8 @@ void building_clock_scene_interpolate(const building_clock_scene_snapshot_t* pre
         out->accident.elapsed_ms = interpolate_clock(from->accident.elapsed_ms, to->accident.elapsed_ms, offset);
         out->accident.entry_elapsed_ms = interpolate_clock(from->accident.entry_elapsed_ms, to->accident.entry_elapsed_ms, offset);
     }
+    if (from->retaliation.phase == to->retaliation.phase && from->retaliation.started == to->retaliation.started)
+        out->retaliation.phase_elapsed_ms = interpolate_clock(from->retaliation.phase_elapsed_ms, to->retaliation.phase_elapsed_ms, offset);
 }
 
 const char* building_clock_scene_status_name(building_clock_scene_status_t status) {

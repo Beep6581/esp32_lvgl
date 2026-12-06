@@ -90,6 +90,15 @@ static void check_scene(uint64_t seed, uint8_t hour, uint8_t minute, unsigned fr
                                                                            .hit_worker_id = 1U,
                                                                            .hit_position = {scene.state.workers[1].position.x, (int16_t)(scene.state.workers[1].position.y - 12)}};
         }
+        if (frame >= 90U && frame < 180U) {
+            scene.state.retaliation = (building_clock_retaliation_t){.started = 1U,
+                                                                     .attacker_id = 0U,
+                                                                     .thrower_id = 1U,
+                                                                     .repetitions = 21U,
+                                                                     .phase = frame < 150U ? BUILDING_CLOCK_RETALIATION_STRIKE : BUILDING_CLOCK_RETALIATION_FALL,
+                                                                     .phase_elapsed_ms = (frame - (frame < 150U ? 90U : 150U)) * 50U};
+            scene.worker_presentation_positions[1] = (building_clock_point_t){(int16_t)(scene.worker_presentation_positions[0].x + 16), scene.worker_presentation_positions[0].y};
+        }
         original = scene;
         before = simulation;
         for (unsigned pose = 0; pose < 2; pose++) {

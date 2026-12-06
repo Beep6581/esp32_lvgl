@@ -328,6 +328,8 @@ static void run(unsigned minutes, unsigned index, bool compare) {
         stored += simulation.state.recovery_sacks[bay];
     printf("DRAIN world=%u seconds=%u active transports/debris/temp clear, stored kits=%u bay sacks=%u (diagnostic fixed-target drain, excluded from continuous measurements)\n", index, drain,
            simulation.state.used_load_slot_count, stored);
+    printf("INCIDENTS world=%u head-hits=%u retaliation(started/completed/cancelled)=%u/%u/%u phase=%u (including drain)\n", index, simulation.state.balance_events.head_hits,
+           simulation.state.retaliation.started, simulation.state.retaliation.completed, simulation.state.retaliation.cancelled, simulation.state.retaliation.phase);
 }
 
 int main(int argc, char** argv) {

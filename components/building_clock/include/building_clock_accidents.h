@@ -6,6 +6,10 @@
 #define BUILDING_CLOCK_ACCIDENT_BODY_HEIGHT 18U
 #define BUILDING_CLOCK_ACCIDENT_STUMBLE_MS 450U
 #define BUILDING_CLOCK_ACCIDENT_ENTRY_MS 650U
+#define BUILDING_CLOCK_RETALIATION_ANGER_MS 700U
+#define BUILDING_CLOCK_RETALIATION_STRIKE_MS 240U
+#define BUILDING_CLOCK_RETALIATION_FALL_MS 800U
+#define BUILDING_CLOCK_RETALIATION_TIMEOUT_MS 30000U
 
 typedef enum {
     BUILDING_CLOCK_AFTERLIFE_AUTO = 0,
@@ -25,6 +29,7 @@ bool building_clock_accidents_trigger(building_clock_simulation_t* simulation, c
 bool building_clock_incidents_set_policy(building_clock_simulation_t* simulation, const building_clock_incident_policy_t* policy);
 bool building_clock_balance_trigger(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id, building_clock_balance_cause_t cause);
 void building_clock_balance_step(building_clock_simulation_t* simulation, const building_clock_world_t* world);
+void building_clock_retaliation_step(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms);
 void building_clock_bottles_step(building_clock_simulation_t* simulation, const building_clock_world_t* world, const building_clock_point_t previous_positions[BUILDING_CLOCK_MAX_WORKERS],
                                  uint16_t previous_present_mask, uint32_t elapsed_ms);
 void building_clock_accidents_step(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms);

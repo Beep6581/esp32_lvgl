@@ -971,8 +971,8 @@ building_clock_simulation_status_t building_clock_simulation_recycle_job(buildin
 }
 
 static bool worker_can_do_job(const building_clock_worker_t* worker, const building_clock_job_t* job, uint64_t elapsed_ms) {
-    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && job->status == BUILDING_CLOCK_JOB_PENDING && job->earliest_start_elapsed_ms <= elapsed_ms &&
-           (worker->capabilities & job->required_worker_capabilities) == job->required_worker_capabilities;
+    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_RETALIATION &&
+           job->status == BUILDING_CLOCK_JOB_PENDING && job->earliest_start_elapsed_ms <= elapsed_ms && (worker->capabilities & job->required_worker_capabilities) == job->required_worker_capabilities;
 }
 
 static uint8_t job_route_destination(const building_clock_job_t* job) {
@@ -1701,6 +1701,10 @@ static bool begin_next_traversal(building_clock_simulation_t* simulation, const 
                 return false;
             }
         } else {
+            if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_RETALIATION) {
+                worker->state = BUILDING_CLOCK_WORKER_WAIT;
+                return true; /* The interaction owns the final platform approach. */
+            }
             const bool completed_evacuation = worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_EVACUATION;
             worker->state = BUILDING_CLOCK_WORKER_IDLE;
             clear_worker_route(worker);
@@ -2213,11 +2217,15 @@ static void advance_rope(building_clock_simulation_t* simulation, const building
 
 static void advance_worker(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id, uint32_t elapsed_ms) {
     building_clock_worker_t* worker = &simulation->state.workers[worker_id];
+    if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_RETALIATION && simulation->state.retaliation.phase >= BUILDING_CLOCK_RETALIATION_STRIKE)
+        return;
     if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U)
         return;
     uint32_t remaining_ms = elapsed_ms;
 
     for (uint8_t transition = 0U; transition < MAX_WORKER_TRANSITIONS_PER_QUANTUM && remaining_ms > 0U; transition++) {
+        if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_RETALIATION && worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE && worker->route_node_index >= worker->route_edge_count)
+            return;
         if (worker->recovery_recalled && worker->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID) {
             bool transferring = false;
             for (uint8_t id = 0U; id < simulation->state.cart_count; id++) {
@@ -2299,6 +2307,7 @@ static void advance_worker(building_clock_simulation_t* simulation, const buildi
                         simulation->state.bottle_throws[worker_id] = (building_clock_bottle_throw_t){
                             .elapsed_ms = simulation->state.elapsed_ms - (worker->behavior_timer_ms - release_ms),
                             .origin = building_clock_worker_presentation_position(world, &simulation->state, worker_id),
+                            .thrower_incarnation = worker->incarnation,
                             .direction = (int8_t)((worker->facing == BUILDING_CLOCK_FACING_LEFT ? -1 : 1) * (worker->throw_forward ? -1 : 1)),
                         };
                         worker->drunk_until_ms = simulation->state.bottle_throws[worker_id].elapsed_ms + BUILDING_CLOCK_DRUNK_MS;
@@ -4394,7 +4403,7 @@ static void enforce_active_hazards(building_clock_simulation_t* simulation, cons
 static void prepare_workers_for_quantum(building_clock_simulation_t* simulation, const building_clock_world_t* world) {
     for (uint8_t worker_id = 0U; worker_id < simulation->state.worker_count; worker_id++) {
         building_clock_worker_t* worker = &simulation->state.workers[worker_id];
-        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U)
+        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U || worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_RETALIATION)
             continue;
         if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_PREPOSITION && worker->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID &&
             (!simulation->state.preparation.active || worker->current_job_id != BUILDING_CLOCK_INVALID_ID)) {
@@ -4697,6 +4706,7 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
         advance_preparation(simulation, world);
         advance_falling_sections(simulation, world, quantum_ms);
         advance_digit_lifecycles(simulation, world, quantum_ms);
+        building_clock_retaliation_step(simulation, world, quantum_ms);
         /* Recall before hazard handling so a local tool/meeting claim cannot
          * outlive a forced evacuation return. No positions change here. */
         if (building_clock_simulation_transition_active(simulation) || simulation->state.preparation.active) {

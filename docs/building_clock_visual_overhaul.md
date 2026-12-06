@@ -17,6 +17,12 @@ action durations are unchanged. Generator version 6 removes vertical supports.
 
 ## Drinking, throws and short after-effects (2026-12-06)
 
+Latest uncommitted follow-up adds rare head-hit retaliation, a real-platform/
+ladder approach, repeated stylized jabs and reuse of death/afterlife/replacement.
+The eight-row review sheet and complete viewer scenario are documented in the
+incremental `docs/building_clock_handoff.txt`. Device firmware remains at the
+previous balance/bottle commit; this follow-up has not been flashed.
+
 Current follow-up: recoverable balance and actual bottle-to-worker contacts are
 implemented, with E "One Foot" selected and flashed. The small incremental handoff is
 `docs/building_clock_handoff.txt`; it records the policy, measured costs,

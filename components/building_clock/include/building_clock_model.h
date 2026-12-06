@@ -465,6 +465,7 @@ typedef enum {
     BUILDING_CLOCK_WORKER_ROUTE_EVACUATION,
     BUILDING_CLOCK_WORKER_ROUTE_SITE_ENTRY,
     BUILDING_CLOCK_WORKER_ROUTE_PREPOSITION,
+    BUILDING_CLOCK_WORKER_ROUTE_RETALIATION,
 } building_clock_worker_route_purpose_t;
 
 typedef enum {
@@ -939,7 +940,8 @@ typedef struct {
     int8_t direction; /* Travels opposite this sign: captured at release, unaffected by later turns. */
     uint8_t hit_kind; /* NONE or BOTTLE_BODY/HEAD from building_clock_balance_cause_t. */
     uint8_t hit_worker_id;
-    uint8_t hit_incarnation; /* The victim, not a future replacement in the same slot. */
+    uint8_t hit_incarnation;     /* The victim, not a future replacement in the same slot. */
+    uint8_t thrower_incarnation; /* Captured at release, not inferred from a reused slot. */
     uint16_t hit_age_ms;
     building_clock_point_t hit_position;
 } building_clock_bottle_throw_t;
@@ -949,6 +951,26 @@ typedef struct {
     uint32_t started, recovered, interrupted, falls, bottle_hits, head_hits;
     uint16_t risk_fraction;
 } building_clock_balance_events_t;
+
+typedef enum {
+    BUILDING_CLOCK_RETALIATION_IDLE = 0,
+    BUILDING_CLOCK_RETALIATION_RECOVER,
+    BUILDING_CLOCK_RETALIATION_ANGRY,
+    BUILDING_CLOCK_RETALIATION_APPROACH,
+    BUILDING_CLOCK_RETALIATION_STRIKE,
+    BUILDING_CLOCK_RETALIATION_FALL,
+} building_clock_retaliation_phase_t;
+
+/* One rare interaction. Routes/reservations still belong to the workers. */
+typedef struct {
+    uint64_t started_ms;
+    uint32_t phase_elapsed_ms;
+    uint32_t started, completed, cancelled;
+    uint8_t phase;
+    uint8_t attacker_id, thrower_id;
+    uint8_t attacker_incarnation, thrower_incarnation;
+    uint8_t repetitions;
+} building_clock_retaliation_t;
 
 typedef enum {
     BUILDING_CLOCK_ANIMALS_DORMANT = 0,
@@ -1042,6 +1064,11 @@ typedef enum {
     BUILDING_CLOCK_ACCIDENT_AFTERMATH,
 } building_clock_accident_phase_t;
 
+typedef enum {
+    BUILDING_CLOCK_DEATH_FALL = 0,
+    BUILDING_CLOCK_DEATH_RETALIATION,
+} building_clock_death_cause_t;
+
 /* One bounded incident. Splash particles and departures are sampled from this
  * record, not independently simulated entities. Entry uses a real graph node. */
 typedef struct {
@@ -1064,6 +1091,7 @@ typedef struct {
     int16_t impact_right;
     uint32_t entry_elapsed_ms;
     uint8_t phase; /* building_clock_accident_phase_t */
+    uint8_t cause; /* building_clock_death_cause_t; only falls produce a splash. */
     uint8_t worker_id;
     uint8_t entry_node_id;
     uint8_t appearance;
@@ -1093,6 +1121,7 @@ typedef struct {
     building_clock_worker_t workers[BUILDING_CLOCK_MAX_WORKERS];
     building_clock_bottle_throw_t bottle_throws[BUILDING_CLOCK_MAX_WORKERS];
     building_clock_balance_events_t balance_events;
+    building_clock_retaliation_t retaliation;
     building_clock_animal_story_t animals;
     building_clock_accident_t accident;
     /* Slots mirror platform IDs; disabled slots do not own equipment. */

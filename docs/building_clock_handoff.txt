@@ -1,96 +1,126 @@
-Clock - Builders incremental handoff: balance loss and bottle contacts
-2026-12-06; base commit 464b9d6; buildclock; included in the balance/bottle commit.
+Clock - Builders incremental handoff: rare head-hit retaliation
+2026-12-06; base commit 7857c09; buildclock; changes uncommitted.
 
-Implemented
------------
-Workers use selected balance animation E "One Foot": they can struggle for
-2-3 seconds, recover, or suffer an eligible near-edge
-fall using the existing accident/death/afterlife/replacement sequence. Original
-jobs, cargo and reservations remain owned while the action is paused; hazards
-and preparation take priority. Bottle contacts are simulation events, not
-renderer guesses. The recorded victim slot/incarnation, head/body kind, age and
-position drive the visible impact flash, broken glass and balance reaction.
-Repeated contact cannot restart recovery indefinitely. No retaliation.
+Behavior and architecture
+-------------------------
+A qualifying bottle head hit has a configurable 20/1000 opportunity to start
+retaliation (incident_policy.retaliation_per_mille; zero disables new starts).
+Body hits never initiate it. The original bottle captures the thrower's roster
+incarnation at release. The interaction retains both original identities; it
+cannot attack a replacement or substitute an arbitrary worker.
 
-Architecture/configuration
---------------------------
-No collision engine or particle objects. Shared integer geometry computes the
-same ballistic path, platform landing and broad-platform worker anchors for
-simulation and rendering. At most nine bottles by nine workers are sampled
-every 5 ms within a 50 ms quantum, only while unhit bottles are flying.
-Contacts use coarse head/body rectangles, not pixel-perfect silhouettes.
+One 32-byte interaction record drives recovery -> 700 ms anger -> physical
+approach -> 7-21 deterministic jabs at 240 ms each -> 800 ms fall/bleed pose.
+The death then joins the existing single accident aftermath, opaque angel/devil
+and physically entering replacement. No combat/health framework, weapon entity
+or per-stab particle state. Worker route arrays and reservations are reused.
 
-building_clock_incidents_set_policy() defaults:
-  spontaneous site opportunity: 120000 ms +/-20%; zero disables spontaneous;
-  recovery: 2000..3000 ms;
-  edge distance: 10 logical units;
-  conditional stumble fall: 120/1000; bottle edge fall: 650/1000;
-  bottle contacts enabled.
-Quiet spontaneous starts require free, unladen workers on real platforms.
-Fatal outcomes preserve existing stricter accident eligibility, including no
-critical construction, no owned cargo/job/equipment, and a real safe lower
-surface. Busy/gripping workers can react but cannot be killed by this pass.
-Evacuation/preparation overrides balance. Drunken exposure is doubled once:
-spontaneous start exposure OR bottle conditional fall risk, not both links.
-Drunken bottle fall probability is capped at 950/1000; recovery remains possible.
-The accepted one-third drunken walking speed and eight-second expiry are intact.
+The scene uses the existing hard-hat/flat-cap crew, a small steel-colored knife,
+defensive flinches and red pixels. Accepted poses are upward A (shorter forearm)
+and downward C, one style per incident. Nothing changes the accepted One Foot balance pose,
+one-third drunken walking speed, construction durations or display settings.
 
-Measurements and verification
-----------------------------
-21/21 core tests and 20/20 viewer tests pass. Tests cover head/body distinction,
-single contact, platform occlusion, deterministic replay, recovery/job and cargo
-ownership, cancellation, evacuation, actual death/replacement and rollover.
-Full-vs-dirty RGB565 rendering tests include balance, impacts and interpolation.
-ASan/UBSan checks cover balance and renderer/break paths, with leak checking off.
-ESP-IDF Builders firmware builds and was flashed after selecting E "One Foot".
-A short serial smoke check reports 33.3 FPS and zero simulation errors; this
-is not a matched hardware performance benchmark or visual acceptance.
-
-Matched 32 roots x five scenarios x three crew policies, collisions off/on:
-default six plus relief single-digit <=60 s: 86/96 (89.6%) -> 85/96 (88.5%).
-Both fail the unchanged 90% extended assertion; the baseline was already below
-target after the accepted slow-walking change. No transition timeouts.
-Single-digit mean seconds by scenario:
-  7->8: 52.918 -> 53.121; 1->2: 52.728 -> 52.728; 8->9: 51.109 -> 51.648.
-Three-digit mean: 95.442 -> 95.785; midnight: 141.156 -> 142.050.
-New threshold miss: seed 5bc5b433ee10a9b1, 8->9, 59.55 -> 61.60 s.
-Trace isolates worker 2 carrying load 5 for PLACE_SECTION job 1: a head hit
-pauses it at 50.70..52.80 s (2125 ms configured recovery). Other five hits in
-that case affect idle/break workers. Retiming changes some subsequent assignment
-orders; not every delay equals the sum of recovery durations. Speeds/actions
-were not accelerated to hide the regression.
-
-Target ELF sizeof: worker 352 (+24), bottle 24 (+8), state 11264 (+328),
-simulation 12224 (+344), snapshot 12064 (+328) bytes. Three snapshot copies add
-984 bytes; no framebuffer, cache or capacity increase. Host CPU, not ESP32:
-collision update 0/1/9 flying bottles against nine workers: 0.007/0.610/2.709 us;
-four-worker draw-only sober/drunk/balance: 1.653/1.677/1.476 us per frame.
-These microbenchmarks exclude full presentation and are not worst-case target
-latencies. Dirty-tile architecture, display configuration and cadence unchanged.
-
-Review artifacts and commands
+Eligibility and cancellation
 -----------------------------
-Eight-row animation: build/balance_review/balance_rows.gif (A initial + B-H).
-Actual bottle contact sequence: build/balance_review/bottle_hit.mp4.
-Ordered 30-ms captures: build/balance_review/{loop_hit,bridge_hit,central_hit,
-towers_hit,lower_hit,rollover_hit,recovery}; logs beside them. Inspected native
-frames and consecutive-frame strips; the flash/glass precede struggling and
-recovery. The eight-row sheet includes native size and exact 4x views.
+Both original workers must remain present, recover and be free of jobs, cargo,
+equipment, ropes and active routes. Incidental upkeep/tool claims are released
+normally. The thrower waits at their real platform position; the angry worker
+uses existing platform movement and permanent walk/climb navigation. No assumed
+cart/lift availability, invented edges or runtime teleportation. Figures stop
+10-16 units apart, with enough platform space on the approaching side.
 
-Interactive reproduction:
-  build/building_clock_viewer/building_clock_viewer --scenario stable --bottle-test
-  build/building_clock_viewer/building_clock_viewer --scenario stable --balance-test
-The bottle fixture starts at release on an actual generated platform; contact
-is detected normally, not forced. --balance-test triggers worker 5 directly.
-Study PNG export:
-  SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_break_animation_tests --balance-studies DIRECTORY
-Matched diagnostic:
-  build/building_clock_tests/building_clock_throughput_tests 32 --case-times
-  Add --no-bottle-collisions for the control or --trace-seed 0x5bc5b433ee10a9b1.
+Important work, construction, hazards, minute-ahead preparation, another balance
+reaction, occupation or identity/presence changes cancel before death. A failed
+route or 30-second overall timeout cancels as well. Cancellation during a climb
+finishes the occupied edge normally and releases its reservations. There is no
+persistent injury system: an interrupted nonfatal pose recovers and yields to
+work. Once death commits, afterlife/replacement continues across rollover.
+A second incident cannot take over the existing death slot. Retaliation does
+not apply another drunkenness multiplier.
 
-Remaining review: decide whether this small added
-throughput cost is acceptable. Busy-worker fatal accidents, pixel-mask contacts
-and retaliation remain deliberately outside this implementation. Matched hardware
-timing and artistic acceptance remain. Obsolete build outputs were deleted;
-current tests/viewer/firmware, balance-review artifacts and the required component
-cache remain. Changes are committed; the selected animation is flashed.
+Testing and measured costs
+--------------------------
+22 core tests and 25 viewer/render tests pass, including five generated-world
+full-event scenarios. New tests cover actual head contact and thrower identity,
+recovery, 7-21 bounds, physical approach, exactly one death/replacement, stable
+slot reuse, old-projectile/replacement exclusion, disabled probability, cargo,
+timeout, preparation and mid-strike cancellation. A lower-platform head hit
+requires a real ladder; completion and mid-climb cancellation both replay
+exactly and release the ladder. Generated-world rollover tests cancel before
+death or finish replacement after death, then complete reconstruction safely.
+Dirty/full RGB565 and interpolated rendering agree, including the new poses.
+Ten simulated hours (two hours in each topology, continuous minute changes,
+exact replay comparison) pass the existing ownership/recovery/drain checks.
+Normal scheduling produces two retaliation opportunities: one completes, one
+cancels. The strict quiet/free-worker gates make actual completed events rare;
+the 2% opportunity rate is not a promise of one event per fixed time interval.
+ASan/UBSan checks cover new interaction logic and renderer/break paths; leak
+checking is disabled. Firmware builds. No new flash or hardware profiling.
+
+Matched 32 roots x five transitions x three crew policies: all 480 completion
+times are identical to 7857c09. Default six plus relief remains 85/96 (88.5%)
+single-digit rebuilds stable within 60 seconds. The existing 90% extended
+assertion still fails; this is the already documented slow-walk/bottle-reaction
+baseline, not a new retaliation regression. No artificial acceleration.
+
+Target ELF sizes: retaliation 32; state 11296 (+32), simulation 12264 (+40,
+including policy/alignment), snapshot 12096 (+32), bottle still 24, worker still
+352 bytes. Three snapshot copies add 96 bytes. No capacity/framebuffer/cache
+increase or allocation. Planning uses one bounded existing route query when
+needed, not per-frame searches. Host four-worker draw-only CPU: sober 1.700 us,
+active retaliation 1.659 us; these are desktop microbenchmarks, not target
+latency estimates. Rendering cadence and dirty-tile architecture are unchanged.
+
+Viewer and visual review
+------------------------
+Immediate full event (real bottle hit, test-only 100% opportunity):
+  build/building_clock_viewer/building_clock_viewer --scenario retaliation
+R restarts the same deterministic scenario; --seed selects another world.
+For an interruption, add --interrupt-at-ms 5000.
+Sequence capture defaults to 30 seconds in this scenario, or specify:
+  --duration-ms 24000 --interpolate --frame-ms 50 --sequence DIRECTORY
+
+Latest two-row GIF: build/retaliation_review/retaliation_topple.gif
+A: upward bent-elbow stroke with a shorter forearm; C: accepted downward
+stroke, fixed upper arm and perpendicular knife. Both use an inner hip-pocket
+draw. Live rendering now uses these poses: one style for the entire incident,
+derived from recorded repetition count and attacker identity, with no extra
+random consumption or persistent state. Mixed-style attacks are removed.
+Blood ramps from a restrained first hit to full intensity on the fourth:
+2/3/4/6 droplets per burst, increasing wound size and trickle density.
+Bursts overlap, with an independently timed continuous trickle and growing
+stain. Earlier droplets retain their birth intensity; later strikes add blood
+instead of resetting it. At most two bursts and five drips are
+drawn; all are direct time-based drawing, not simulation entities or stored
+particles. A 250 ms interpolated buckle/topple (six compact hip/shoulder/head
+key poses, flailing arms, buckling legs) replaces the standing/prone snap.
+No added runtime state or change to the overall 800 ms fall/sink phase.
+The victim topples into a fixed pool, then sinks vertically below
+its surface and disappears. Knife deaths record an explicit death cause and
+never produce the fall-impact fountain; ordinary falls retain it. Afterlife
+and physical replacement still use the existing lifecycle unchanged.
+Review strokes use 600 ms for clarity;
+live timing remains 240 ms per strike. The earlier eight-row GIFs and complete
+event MP4 under build/retaliation_review show superseded gestures.
+PNG sequences/logs: build/retaliation_review/{loop,bridge,central,towers,lower}.
+Reviewed consecutive approach/strike/fall frames and native-size captures.
+All five representative seeds complete one event and one replacement:
+  loop 6a09e667f3bcc909; bridge 44b05394719c3d48; central a678d9daf251c133;
+  towers 811f470770313572; lower 2827ef2c6643fe98.
+Loop: hit 0.30 s, anger 3.00, approach 3.70, strikes 4.50..7.65,
+death 8.45, replacement on site 10.40. A too-strict platform-end margin exposed
+an approach stall in the towers world; corrected and covered by its scenario
+regression. Normal navigation and platform bounds remain authoritative.
+
+Study export:
+  SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_break_animation_tests --retaliation-studies DIRECTORY
+The sheet includes native size and exact 4x views in separate, clipped cells.
+Large afterlife figures leave their own cell rather than overwriting other rows.
+
+Tradeoffs/review
+----------------
+Retaliation yields completely to useful work and may be cancelled before it
+becomes visible; it is deliberately not a guaranteed response to every selected
+head hit. The held thrower does not flee or defend through a combat system.
+Select a preferred gesture study before committing. Current device firmware
+remains 7857c09; this follow-up is built but uncommitted and unflashed.

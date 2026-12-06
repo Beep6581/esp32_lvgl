@@ -124,6 +124,7 @@ typedef struct {
     uint16_t edge_distance;
     uint16_t edge_fall_per_mille, bottle_edge_fall_per_mille;
     bool bottle_collisions;
+    uint16_t retaliation_per_mille; /* Conditional head-hit opportunity; zero disables. */
 } building_clock_incident_policy_t;
 
 typedef struct {

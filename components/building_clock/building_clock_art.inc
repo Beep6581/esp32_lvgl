@@ -1373,6 +1373,223 @@ static inline void draw_balance_pose(building_clock_surface_t* renderer, const b
     fill_rect(renderer, x + 3, y, 4, 2, COLOR_BOOTS);
 }
 
+/* One style per incident, using already-recorded deterministic data rather
+ * than another random draw or persistent presentation field. */
+static inline unsigned retaliation_attack_study(const building_clock_retaliation_t* r) {
+    return ((r->repetitions ^ r->attacker_id ^ r->attacker_incarnation) & 1U) != 0U ? 8U : 10U;
+}
+
+/* Gesture tables use a 600 ms review cycle. Live rendering maps its existing
+ * strike cadence onto that cycle without changing simulation timing. */
+static inline unsigned retaliation_study_progress(unsigned study, uint32_t elapsed) {
+    const uint32_t t = elapsed % 600U;
+    const uint32_t hold = study == 9U || study == 11U ? 180U : 120U;
+    if (t <= hold)
+        return 0U;
+    if (t < hold + 160U)
+        return (unsigned)((t - hold) * 4U / 160U);
+    if (t < hold + 220U)
+        return 4U;
+    return t < hold + 400U ? (unsigned)((hold + 400U - t) * 4U / 180U) : 0U;
+}
+
+static inline void draw_retaliation_study_arm(building_clock_surface_t* renderer, const building_clock_retaliation_t* r, int x, int y, int direction, building_clock_draw_color_t uniform,
+                                              building_clock_draw_color_t skin, unsigned study) {
+    /* Shoulder is (2, -11). Start with a vertical upper arm and a forearm
+     * aimed down/forward. Lift both rounded, fixed-length limb segments;
+     * turn the wrist so the blade continues pointing into the stomach. */
+    static const int8_t upward[5][6] = {{2, -5, 5, -2, 3, -2}, {4, -5, 8, -3, 4, -2}, {5, -6, 9, -5, 4, -1}, {6, -7, 10, -7, 4, 0}, {7, -8, 11, -8, 4, 0}};
+    static const int8_t forearm[5][2] = {{0, -6}, {2, -6}, {4, -4}, {6, -2}, {6, 0}};
+    const bool drawing = r->phase == BUILDING_CLOCK_RETALIATION_ANGRY;
+    const bool overhead = study == 10U || study == 11U;
+    const unsigned progress = drawing || r->phase != BUILDING_CLOCK_RETALIATION_STRIKE ? 0U : retaliation_study_progress(study, r->phase_elapsed_ms);
+    int ex, ey, hx, hy, blade_x, blade_y;
+    if (overhead) {
+        ex = 6;
+        ey = -11;
+        hx = ex + forearm[progress][0];
+        hy = ey + forearm[progress][1];
+        /* Exact quarter turn of the forearm vector: the knife is always
+         * perpendicular, pointing forward at the top and down at contact. */
+        blade_x = -forearm[progress][1] / 2;
+        blade_y = forearm[progress][0] / 2;
+    } else {
+        ex = upward[progress][0];
+        ey = upward[progress][1];
+        hx = upward[progress][2];
+        hy = upward[progress][3];
+        blade_x = upward[progress][4];
+        blade_y = upward[progress][5];
+    }
+    if (drawing) {
+        const uint32_t t = r->phase_elapsed_ms;
+        /* Bend across the jacket to an inner hip pocket, grip, withdraw,
+         * then take up the appropriate low or overhead starting position. */
+        fill_rect(renderer, x, y - 7, 2, 2, COLOR_BOOTS);
+        const int lift = t < 300U ? 0 : t < 650U ? (int)(t - 300U) : 350;
+        hx = -1 + (hx + 1) * lift / 350;
+        hy = -6 + (hy + 6) * lift / 350;
+        ex = 5 + (ex - 5) * lift / 350;
+        ey = -7 + (ey + 7) * lift / 350;
+        if (t < 150U) {
+            hx = 5 - (int)t * 6 / 150;
+            hy = -9 + (int)t * 3 / 150;
+            ex = 4 + (int)t / 150;
+            ey = -8 + (int)t / 150;
+        }
+        if (t < 220U)
+            blade_x = blade_y = 0;
+        else if (t < 400U) {
+            blade_x = blade_x * (int)(t - 220U) / 180;
+            blade_y = blade_y * (int)(t - 220U) / 180;
+        }
+    }
+    draw_limb(renderer, x + direction * 2, y - 11, x + direction * ex, y + ey, uniform);
+    draw_limb(renderer, x + direction * ex, y + ey, x + direction * hx, y + hy, skin);
+    fill_rect(renderer, x + direction * hx, y + hy, 2, 2, skin);
+    if (blade_x != 0 || blade_y != 0) {
+        fill_rect(renderer, x + direction * hx, y + hy, 1, 2, COLOR_BOOTS);
+        draw_limb(renderer, x + direction * hx, y + hy, x + direction * (hx + blade_x), y + hy + blade_y, (building_clock_draw_color_t){190, 203, 220, 255});
+    }
+    draw_limb(renderer, x - direction * 2, y - 10, x - direction * 5, y - 7, skin);
+}
+
+/* Elapsed time since the first hit, on the same review-time scale as the
+ * arm poses. Successive bursts overlap; the steady trickle has its own clock.
+ * Nothing is reset at a strike boundary or stored as a particle entity. */
+static inline void draw_retaliation_bleeding(building_clock_surface_t* renderer, int x, int y, int direction, uint32_t elapsed) {
+    const building_clock_draw_color_t red = {229, 36, 51, 255};
+    const uint32_t latest_hit = elapsed / 600U;
+    const unsigned intensity = latest_hit < 3U ? (unsigned)latest_hit : 3U;
+    const int wound_size = 1 + (int)(intensity * 2U / 3U);
+    fill_rect(renderer, x + direction * 3, y - 9, wound_size, wound_size, red);
+    for (uint32_t previous = 0U; previous < 2U && previous <= latest_hit; previous++) {
+        const int age = (int)(elapsed - (latest_hit - previous) * 600U);
+        if (age >= 1100)
+            continue;
+        /* Use the intensity at birth, so an earlier burst never changes
+         * size or gains droplets when a later strike lands. */
+        const uint32_t hit = latest_hit - previous;
+        const int count = hit < 3U ? 2 + (int)hit : 6;
+        for (int drop = 0; drop < count; drop++) {
+            const int dx = (drop % 2 == 0 ? -1 : 1) * (1 + age * (drop / 2 + 2) / 400);
+            const int dy = -age * (drop % 3 + 3) / 200 + age * age / 40000;
+            const int py = y - 8 + dy;
+            fill_rect(renderer, x + direction * 4 + dx, py < y ? py : y, hit >= 3U && drop % 3 == 0 ? 2 : 1, 1, red);
+        }
+    }
+    const uint32_t latest_drip = elapsed / 100U;
+    for (uint32_t previous = 0U; previous < 5U && previous <= latest_drip; previous++) {
+        const uint32_t birth = latest_drip - previous;
+        const uint32_t birth_hit = birth / 6U;
+        const uint32_t spacing = birth_hit == 0U ? 3U : birth_hit < 3U ? 2U : 1U;
+        if (birth % spacing != 0U)
+            continue;
+        const int age = (int)(elapsed - birth * 100U);
+        fill_rect(renderer, x + direction * 4 + (int)(birth % 3U) - 1, y - 7 + age * age / 30000, 1, birth_hit < 3U ? 1 : 2, red);
+    }
+    /* A bounded growing stain survives between bursts. */
+    const int spread = (int)(latest_hit < 6U ? latest_hit : 6U);
+    fill_rect(renderer, x - 3, y + 1, 1 + spread * 2, 1, red);
+}
+
+/* A short, accelerating buckle/topple, not a standing/prone sprite swap.
+ * Coordinates are hip, shoulder and head centers, away from the attacker.
+ * Interpolating these few key poses keeps the movement visible at 30 Hz. */
+static inline void draw_retaliation_topple(building_clock_surface_t* renderer, int x, int y, int direction, uint32_t elapsed, building_clock_draw_color_t uniform, building_clock_draw_color_t helmet,
+                                           building_clock_draw_color_t skin) {
+    static const int8_t poses[6][6] = {{0, -5, 0, -10, 0, -14}, {-1, -5, 1, -10, 2, -14}, {-2, -4, 3, -9, 5, -12}, {-3, -3, 5, -7, 8, -9}, {-3, -3, 5, -5, 9, -6}, {-3, -3, 4, -3, 8, -3}};
+    const unsigned frame = elapsed / 50U;
+    const int fraction = (int)(elapsed % 50U);
+    int p[6];
+    for (unsigned coordinate = 0U; coordinate < 6U; coordinate++)
+        p[coordinate] = poses[frame][coordinate] + (poses[frame + 1U][coordinate] - poses[frame][coordinate]) * fraction / 50;
+    const int away = -direction;
+    const int hip_x = x + away * p[0], hip_y = y + p[1];
+    const int shoulder_x = x + away * p[2], shoulder_y = y + p[3];
+    const int head_x = x + away * p[4], head_y = y + p[5];
+    /* Buckled knees stay near the platform; arms fling outward as the torso
+     * tips. Rotate the broad torso's thickness from sideways to vertical. */
+    const int across = elapsed < 125U ? 1 : 0, down = elapsed < 125U ? 0 : 1;
+    for (int offset = -1; offset <= 1; offset++)
+        draw_limb(renderer, hip_x + offset * across, hip_y + offset * down, shoulder_x + offset * across, shoulder_y + offset * down, uniform);
+    draw_limb(renderer, hip_x, hip_y, x + away * (elapsed < 150U ? 3 : -5), y, uniform);
+    draw_limb(renderer, hip_x - away * 2, hip_y, x - away * 5, y, uniform);
+    fill_rect(renderer, x - away * 5 - 1, y, 4, 2, COLOR_BOOTS);
+    if (elapsed < 150U)
+        fill_rect(renderer, x + away * 3 - 1, y, 4, 2, COLOR_BOOTS);
+    draw_limb(renderer, shoulder_x, shoulder_y, shoulder_x + away * 4, shoulder_y + (elapsed < 150U ? -3 : 1), skin);
+    draw_limb(renderer, shoulder_x - away * 2, shoulder_y, hip_x - away * 3, hip_y + 1, skin);
+    fill_rect(renderer, head_x - 2, head_y - 2, 5, 5, skin);
+    fill_rect(renderer, head_x - 3, head_y - 4, 7, 2, helmet);
+    fill_rect(renderer, head_x - 4, head_y - 2, 8, 1, helmet);
+    fill_rect(renderer, head_x + direction, head_y, 1, 1, COLOR_BACKGROUND);
+}
+
+static inline bool draw_retaliation_pose(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, uint8_t id, int x, int y, building_clock_draw_color_t uniform,
+                                         building_clock_draw_color_t helmet, building_clock_draw_color_t skin, unsigned study) {
+    building_clock_retaliation_t pose = scene->state.retaliation;
+    if (study == 0U) {
+        study = retaliation_attack_study(&pose);
+        if (pose.phase == BUILDING_CLOCK_RETALIATION_STRIKE)
+            pose.phase_elapsed_ms = pose.phase_elapsed_ms * 600U / BUILDING_CLOCK_RETALIATION_STRIKE_MS;
+    }
+    const building_clock_retaliation_t* r = &pose;
+    if (r->phase < BUILDING_CLOCK_RETALIATION_ANGRY || (id != r->attacker_id && id != r->thrower_id) || (id == r->attacker_id && r->phase == BUILDING_CLOCK_RETALIATION_APPROACH))
+        return false;
+    const bool attacker = id == r->attacker_id;
+    const int direction = scene->state.workers[id].facing == BUILDING_CLOCK_FACING_RIGHT ? 1 : -1;
+    const bool jab = r->phase == BUILDING_CLOCK_RETALIATION_STRIKE && retaliation_study_progress(study, r->phase_elapsed_ms) >= 3U;
+    const int recoil = !attacker && jab ? direction * -2 : 0;
+    const building_clock_draw_color_t red = {229, 36, 51, 255};
+    if (!attacker && r->phase == BUILDING_CLOCK_RETALIATION_FALL) {
+        const uint32_t t = r->phase_elapsed_ms;
+        /* The pool is fixed in world space. Clip each coarse body rectangle
+         * against its surface as the body sinks, never against a moving pool. */
+        fill_rect(renderer, x - 12, y + 1, 25, 2, red);
+        if (t < 250U) {
+            draw_retaliation_topple(renderer, x, y, direction, t, uniform, helmet, skin);
+            return true;
+        } else {
+            const int sink = t > 350U ? (int)((t - 350U) * 9U / 450U) : 0;
+            const building_clock_draw_rect_t pieces[4] = {
+                {x - 5, y - 4 + sink, 10, 4}, {x - direction * 8 - 2, y - 5 + sink, 5, 4}, {x - direction * 8 - 3, y - 6 + sink, 6, 2}, {x + direction * 5, y - 3 + sink, 5, 3}};
+            const building_clock_draw_color_t colors[4] = {uniform, skin, helmet, COLOR_BOOTS};
+            for (unsigned piece = 0U; piece < 4U; piece++) {
+                const building_clock_draw_rect_t p = pieces[piece];
+                const int height = p.y + p.h > y + 1 ? y + 1 - p.y : p.h;
+                if (height > 0)
+                    fill_rect(renderer, p.x, p.y, p.w, height, colors[piece]);
+            }
+            return true;
+        }
+    }
+    const int lean = attacker ? 0 : recoil;
+    fill_rect(renderer, x - 3 + lean, y - 11, 7, 7, uniform);
+    fill_rect(renderer, x - 2 + lean, y - 16, 5, 5, skin);
+    const bool flat_cap = (id + scene->state.workers[id].incarnation) % 2U != 0U;
+    fill_rect(renderer, x - 3 + lean, y - 19, flat_cap ? 5 : 7, flat_cap ? 2 : 3, helmet);
+    fill_rect(renderer, x - 4 + lean, y - 17, 8, 2, helmet);
+    fill_rect(renderer, x + lean + (flat_cap ? direction * 3 - 2 : -5), y - 16, flat_cap ? 5 : 11, 1, helmet);
+    fill_rect(renderer, x + direction * 2 + lean, y - 14, 1, 1, COLOR_BACKGROUND);
+    fill_rect(renderer, x + direction * 3 + lean, y - 13, 2, 2, skin);
+    fill_rect(renderer, x + direction + lean, y - 12, 2, 1, COLOR_BACKGROUND);
+    draw_limb(renderer, x - 1 + lean, y - 5, x - 3, y, uniform);
+    draw_limb(renderer, x + 1 + lean, y - 5, x + 3, y, uniform);
+    fill_rect(renderer, x - 4, y, 4, 2, COLOR_BOOTS);
+    fill_rect(renderer, x + 2, y, 4, 2, COLOR_BOOTS);
+    if (attacker) {
+        draw_retaliation_study_arm(renderer, r, x + lean, y, direction, uniform, skin, study);
+    } else {
+        draw_limb(renderer, x - direction * 2, y - 10, x - direction * 5, y - (jab ? 15 : 12), skin);
+        draw_limb(renderer, x + direction * 2, y - 10, x + direction * 5, y - 12, skin);
+        if (r->phase == BUILDING_CLOCK_RETALIATION_STRIKE && r->phase_elapsed_ms >= 240U) {
+            draw_retaliation_bleeding(renderer, x, y, direction, r->phase_elapsed_ms - 240U);
+        }
+    }
+    return true;
+}
+
 static inline void draw_worker_study(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id, unsigned design, unsigned study) {
     static const int stride[8] = {-3, -2, 0, 2, 3, 2, 0, -2};
     static const building_clock_draw_color_t uniforms[3] = {{92, 104, 191, 255}, {74, 143, 151, 255}, {139, 88, 136, 255}};
@@ -1417,6 +1634,8 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const building_clock_draw_color_t uniform = design == 0U ? uniforms[worker_id % 3U] : coats[design - 1U];
     const building_clock_draw_color_t helmet = design == 0U ? worker_id == 0U ? COLOR_WORKER : COLOR_LADDER : hats[design - 1U];
     const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : skins[design - 1U];
+    if (draw_retaliation_pose(renderer, scene, worker_id, x - sway_x, y, uniform, helmet, skin, 0U))
+        return;
     if (worker->balance.duration_ms != 0U) {
         draw_rope_equipment(renderer, scene, worker_id);
         draw_balance_pose(renderer, worker, scene->state.elapsed_ms, x - sway_x, y, uniform, helmet, skin, design, study);
@@ -1910,7 +2129,9 @@ static inline void draw_accident(building_clock_surface_t* renderer, const build
         }
     }
     building_clock_point_t p;
-    if (age < 100U)
+    if (a->cause == BUILDING_CLOCK_DEATH_RETALIATION)
+        fill_rect(renderer, a->impact.x - 12, a->impact.y + 1, 25, 2, red);
+    else if (age < 100U)
         fill_rect(renderer, a->impact.x - 3, a->impact.y - 2, 7, 2, red);
     if (!building_clock_accident_departure(a, age, &p))
         return;

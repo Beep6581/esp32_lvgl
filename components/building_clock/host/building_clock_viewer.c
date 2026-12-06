@@ -35,6 +35,7 @@ typedef enum {
     SCENARIO_UNFINISHED,
     SCENARIO_ANIMALS,
     SCENARIO_ACCIDENT,
+    SCENARIO_RETALIATION,
     SCENARIO_COUNT,
 } viewer_scenario_t;
 
@@ -285,8 +286,8 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
         }
         viewer->clock.preparation_enabled = !viewer->no_preparation;
     }
-    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS && viewer->scenario != SCENARIO_ACCIDENT && viewer->scenario != SCENARIO_UNFINISHED &&
-        building_clock_simulation_set_time(&viewer->simulation, &viewer->world, to_hour, to_minute) != BUILDING_CLOCK_SIMULATION_OK) {
+    if (viewer->scenario != SCENARIO_STABLE && viewer->scenario != SCENARIO_ANIMALS && viewer->scenario != SCENARIO_ACCIDENT && viewer->scenario != SCENARIO_RETALIATION &&
+        viewer->scenario != SCENARIO_UNFINISHED && building_clock_simulation_set_time(&viewer->simulation, &viewer->world, to_hour, to_minute) != BUILDING_CLOCK_SIMULATION_OK) {
         return false;
     }
     if ((viewer->force_animals || viewer->scenario == SCENARIO_ANIMALS) && !building_clock_animals_trigger(&viewer->simulation, &viewer->world)) {
@@ -297,12 +298,20 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
         fprintf(stderr, "No safe accident fixture in this world\n");
         return false;
     }
-    if (viewer->bottle_test && !start_bottle_fixture(viewer)) {
+    if ((viewer->bottle_test || viewer->scenario == SCENARIO_RETALIATION) && !start_bottle_fixture(viewer)) {
         fprintf(stderr, "No suitable generated platform for the bottle fixture\n");
         return false;
     }
     if (viewer->balance_test && !building_clock_balance_trigger(&viewer->simulation, &viewer->world, 5U, BUILDING_CLOCK_BALANCE_STUMBLE))
         return false;
+    if (viewer->scenario == SCENARIO_RETALIATION) {
+        building_clock_incident_policy_t p = viewer->simulation.incident_policy;
+        p.retaliation_per_mille = 1000U;
+        p.balance_interval_ms = 0U;
+        p.bottle_edge_fall_per_mille = 0U;
+        (void)building_clock_incidents_set_policy(&viewer->simulation, &p);
+        viewer->simulation.accident_interval_ms = 0U;
+    }
     printf("World seed=%016" PRIx64 " version=%" PRIu32 " attempt=%u topology=%s nodes=%u edges=%u%s\n", viewer->world.replay.root_seed, viewer->world.replay.generator_version,
            viewer->world.replay.generation_attempt, topology_name(viewer->world.topology_family), viewer->world.navigation.node_count, viewer->world.navigation.edge_count,
            viewer->selection.fallback_used ? " fallback" : "");
@@ -332,6 +341,7 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
             delta = (uint32_t)(viewer->interrupt_at_ms - viewer->simulation.state.elapsed_ms);
         }
         const uint8_t accident_phase = viewer->simulation.state.accident.phase;
+        const uint8_t retaliation_phase = viewer->simulation.state.retaliation.phase;
         const uint32_t replacements = viewer->simulation.state.accident.replacements;
         const building_clock_balance_events_t incidents = viewer->simulation.state.balance_events;
         const building_clock_simulation_step_result_t result = viewer->scenario == SCENARIO_UNFINISHED ? building_clock_clock_step(&viewer->clock, &viewer->simulation, &viewer->world, delta)
@@ -354,6 +364,12 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
             break;
         }
         remaining -= result.processed_ms;
+        if (viewer->scenario == SCENARIO_RETALIATION && (retaliation_phase != viewer->simulation.state.retaliation.phase || replacements != viewer->simulation.state.accident.replacements)) {
+            const building_clock_retaliation_t* r = &viewer->simulation.state.retaliation;
+            printf("Retaliation: t=%" PRIu64 " phase=%u attacker=%u/%u thrower=%u/%u repetitions=%u completed=%u cancelled=%u deaths=%u replacements=%u\n", viewer->simulation.state.elapsed_ms,
+                   r->phase, r->attacker_id, r->attacker_incarnation, r->thrower_id, r->thrower_incarnation, r->repetitions, r->completed, r->cancelled, viewer->simulation.state.accident.deaths,
+                   viewer->simulation.state.accident.replacements);
+        }
         const bool interrupt = viewer->interrupt_at_ms > 0U && !viewer->interrupt_done && viewer->simulation.state.elapsed_ms >= viewer->interrupt_at_ms;
         if (interrupt) {
             const uint16_t minutes = (uint16_t)(((uint16_t)viewer->simulation.state.target_hour * 60U + viewer->simulation.state.target_minute + 1U) % 1440U);
@@ -447,11 +463,12 @@ static void print_help(const char* program) {
     printf("Usage: %s [options]\n", program);
     puts("  --help, -h                 Show options and interactive controls; exit");
     puts("  --seed N                   Fixed root seed (decimal or 0x hexadecimal)");
-    puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous, animals, accident");
+    puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous, animals, accident, retaliation");
     puts("                             unfinished is an alias for continuous (keyboard 4)");
     puts("  --afterlife NAME           auto (default), heaven or hell for accident tests");
     puts("  --no-accidents             Disable automatic fatal accidents (balance/hits and test trigger remain enabled)");
     puts("  --balance-test             Trigger worker 5 balance loss immediately (use --scenario stable)");
+    puts("  --scenario retaliation     Real head-hit/recovery/retaliation/death/replacement test (test-only 100% opportunity)");
     puts("  --bottle-test              Initial real-platform bottle release beside a colleague; normal physics handles the hit");
     puts("  --no-crane                 Disable new crane dispatch for manual-only comparison");
     puts("  --live-clock               Continuous mode using host UTC and local calendar/timezone (not deterministic)");
@@ -466,6 +483,7 @@ static void print_help(const char* program) {
     puts("  --sequence DIR              Save numbered PNG frames to an existing directory");
     puts("                             animals sequences default to a complete story (240 s cap)");
     puts("                             accident sequences default to 22 simulated seconds");
+    puts("                             retaliation sequences default to 30 simulated seconds");
     puts("  --sequence-start-ms N       Advance without rendering before capture (multiple of 50)");
     puts("  --frame-ms N                Sequence interval (default 100; positive multiple of 50)");
     puts("  --interpolate              Render between fixed 50 ms samples; permits any positive frame interval");
@@ -655,6 +673,8 @@ static int run_diagnostics(uint32_t count) {
 static viewer_scenario_t parse_scenario(const char* name) {
     if (strcmp(name, "accident") == 0)
         return SCENARIO_ACCIDENT;
+    if (strcmp(name, "retaliation") == 0)
+        return SCENARIO_RETALIATION;
     if (strcmp(name, "animals") == 0)
         return SCENARIO_ANIMALS;
     if (strcmp(name, "unfinished") == 0 || strcmp(name, "continuous") == 0) {
@@ -906,6 +926,8 @@ int main(int argc, char** argv) {
         duration_ms = 240000U;
     if (viewer.scenario == SCENARIO_ACCIDENT && sequence_directory != NULL && duration_ms == 0U)
         duration_ms = 22000U;
+    if (viewer.scenario == SCENARIO_RETALIATION && sequence_directory != NULL && duration_ms == 0U)
+        duration_ms = 30000U;
     if (!reset_viewer(&viewer, true)) {
         return 1;
     }

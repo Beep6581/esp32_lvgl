@@ -548,6 +548,225 @@ static void measure_natural_breaks(void) {
     }
 }
 
+static void test_retaliation_blood_continuity(building_clock_surface_t* renderer, SDL_Surface* canvas) {
+    const uint16_t red = (uint16_t)SDL_MapRGBA(canvas->format, 229U, 36U, 51U, 255U);
+    /* Immediately after the next hit, a droplet from the first burst is
+     * still above the wound, and an older drip is nearing the platform. */
+    for (unsigned facing = 0U; facing < 2U; facing++) {
+        const int direction = facing == 0U ? -1 : 1;
+        for (uint32_t elapsed = 600U; elapsed <= 601U; elapsed++) {
+            set_color(renderer, COLOR_BACKGROUND);
+            (void)building_clock_draw_clear(renderer);
+            draw_retaliation_bleeding(renderer, 240, 240, direction, elapsed);
+            building_clock_sdl_surface_present(renderer);
+            const uint16_t* spray_row = (const uint16_t*)((const uint8_t*)canvas->pixels + 229 * canvas->pitch);
+            const uint16_t* drip_row = (const uint16_t*)((const uint8_t*)canvas->pixels + 236 * canvas->pitch);
+            assert(spray_row[240 + direction * 4 + 4] == red);
+            assert(drip_row[240 + direction * 4 - 1] == red);
+        }
+    }
+    unsigned previous_ink = 0U;
+    for (uint32_t hit = 0U; hit < 5U; hit++) {
+        set_color(renderer, COLOR_BACKGROUND);
+        (void)building_clock_draw_clear(renderer);
+        draw_retaliation_bleeding(renderer, 240, 240, 1, hit * 600U + 150U);
+        building_clock_sdl_surface_present(renderer);
+        const unsigned ink = count_ink(canvas);
+        assert(hit == 0U || (hit < 4U ? ink > previous_ink : ink >= previous_ink));
+        previous_ink = ink;
+    }
+    puts("Blood continuity: earlier burst and stream survive the next strike in both facings");
+}
+
+static void test_retaliation_sinking(building_clock_surface_t* renderer, SDL_Surface* canvas) {
+    static building_clock_scene_snapshot_t scene;
+    building_clock_world_t world;
+    prepare_break_scene(&scene, &world);
+    scene.state.retaliation = (building_clock_retaliation_t){.phase = BUILDING_CLOCK_RETALIATION_FALL, .attacker_id = 0U, .thrower_id = 1U, .repetitions = 7U};
+    const uint16_t skin = (uint16_t)SDL_MapRGBA(canvas->format, COLOR_SKIN.r, COLOR_SKIN.g, COLOR_SKIN.b, COLOR_SKIN.a);
+    for (unsigned facing = 0U; facing < 2U; facing++) {
+        scene.state.workers[1].facing = facing == 0U ? BUILDING_CLOCK_FACING_LEFT : BUILDING_CLOCK_FACING_RIGHT;
+        int previous_top = 0;
+        unsigned changes = 0U;
+        for (uint32_t t = 0U; t <= 250U; t += 25U) {
+            scene.state.retaliation.phase_elapsed_ms = t;
+            const building_clock_scene_snapshot_t before = scene;
+            set_color(renderer, COLOR_BACKGROUND);
+            (void)building_clock_draw_clear(renderer);
+            assert(draw_retaliation_pose(renderer, &scene, 1U, 240, 240, COLOR_STEEL, COLOR_WORKER, COLOR_SKIN, 0U));
+            building_clock_sdl_surface_present(renderer);
+            int top = canvas->h;
+            for (int row = 210; row <= 240; row++) {
+                const uint16_t* pixels = (const uint16_t*)((const uint8_t*)canvas->pixels + row * canvas->pitch);
+                for (int column = 220; column <= 260; column++)
+                    if (pixels[column] == skin && row < top)
+                        top = row;
+            }
+            assert(top < canvas->h && top >= previous_top);
+            changes += t != 0U && top != previous_top ? 1U : 0U;
+            previous_top = top;
+            assert(memcmp(&before, &scene, sizeof(scene)) == 0);
+        }
+        assert(changes >= 4U); /* Several descending poses, not one sprite swap. */
+    }
+    unsigned previous_ink = UINT_MAX;
+    for (uint32_t t = 350U; t <= 750U; t += 50U) {
+        scene.state.retaliation.phase_elapsed_ms = t;
+        const building_clock_scene_snapshot_t before = scene;
+        set_color(renderer, COLOR_BACKGROUND);
+        (void)building_clock_draw_clear(renderer);
+        assert(draw_retaliation_pose(renderer, &scene, 1U, 240, 240, COLOR_STEEL, COLOR_WORKER, COLOR_SKIN, 0U));
+        building_clock_sdl_surface_present(renderer);
+        const unsigned ink = count_ink(canvas);
+        assert(ink <= previous_ink && ink >= 50U);
+        assert(memcmp(&before, &scene, sizeof(scene)) == 0);
+        if (t == 750U)
+            assert(ink == 50U); /* Only the fixed 25x2 pool remains. */
+        previous_ink = ink;
+    }
+    scene.state.accident =
+        (building_clock_accident_t){.phase = BUILDING_CLOCK_ACCIDENT_AFTERMATH, .cause = BUILDING_CLOCK_DEATH_RETALIATION, .impact = {240, 240}, .impact_left = 200, .impact_right = 280};
+    building_clock_point_t particle;
+    for (uint32_t age = 0U; age < 900U; age += 50U) {
+        scene.state.accident.elapsed_ms = age;
+        for (unsigned id = 0U; id < BUILDING_CLOCK_ACCIDENT_PARTICLES; id++)
+            assert(!building_clock_accident_particle(&scene.state.accident, id, age, &particle));
+        set_color(renderer, COLOR_BACKGROUND);
+        (void)building_clock_draw_clear(renderer);
+        draw_accident(renderer, &scene);
+        building_clock_sdl_surface_present(renderer);
+        assert(count_ink(canvas) == 50U);
+    }
+    scene.state.accident.cause = BUILDING_CLOCK_DEATH_FALL;
+    assert(building_clock_accident_particle(&scene.state.accident, 0U, 0U, &particle));
+    puts("Knife death: body sinks below a fixed pool, no impact fountain; fall splash retained");
+}
+
+static void test_retaliation_styles(building_clock_surface_t* renderer, SDL_Surface* canvas) {
+    static building_clock_scene_snapshot_t scene;
+    building_clock_world_t world;
+    prepare_break_scene(&scene, &world);
+    for (unsigned style = 0U; style < 2U; style++) {
+        scene.state.retaliation = (building_clock_retaliation_t){.phase = BUILDING_CLOCK_RETALIATION_STRIKE, .attacker_id = 0U, .thrower_id = 1U, .repetitions = (uint8_t)(7U + style)};
+        const unsigned selected = retaliation_attack_study(&scene.state.retaliation);
+        assert(selected == (style == 0U ? 8U : 10U));
+        for (uint32_t ms = 0U; ms < (7U + style) * BUILDING_CLOCK_RETALIATION_STRIKE_MS; ms += 50U) {
+            scene.state.retaliation.phase_elapsed_ms = ms;
+            assert(retaliation_attack_study(&scene.state.retaliation) == selected);
+            const building_clock_scene_snapshot_t before = scene;
+            const uint32_t hash = draw_and_hash(renderer, canvas, &scene);
+            assert(hash == draw_and_hash(renderer, canvas, &scene));
+            assert(memcmp(&before, &scene, sizeof(scene)) == 0);
+        }
+    }
+    puts("Retaliation: one style per complete attack, deterministic/read-only live rendering");
+}
+
+static void save_retaliation_studies(const char* directory) {
+    static const char* names[2] = {"A UP / SHORTER FOREARM", "C DOWN / ACCEPTED"};
+    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1000, 368, 16, SDL_PIXELFORMAT_RGB565);
+    assert(canvas != NULL);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(canvas);
+    assert(renderer != NULL);
+    building_clock_world_t world = {0};
+    building_clock_scene_snapshot_t scene = {.world = &world};
+    scene.state.worker_count = 2U;
+    const uint32_t strikes_end = BUILDING_CLOCK_RETALIATION_ANGER_MS + 7U * 600U; /* Slower review, not live timing. */
+    const uint32_t fall_end = strikes_end + BUILDING_CLOCK_RETALIATION_FALL_MS;
+    for (unsigned frame = 0U; frame < 140U; frame++) {
+        const uint32_t ms = frame * 50U;
+        set_color(renderer, COLOR_BACKGROUND);
+        (void)building_clock_draw_clear(renderer);
+        draw_text(renderer, 10, 8, 1, COLOR_WORKER, "KNIFE DRAW + BENT-ELBOW UPWARD / HINGED DOWNWARD STRIKES / REVIEW TIMING ONLY");
+        draw_text(renderer, 10, 26, 1, COLOR_WORKER, "NATIVE SIZE AT LEFT / EXACT 4X PIXELS AT RIGHT / ONE STYLE PER ATTACK");
+        for (unsigned variant = 0U; variant < 2U; variant++) {
+            const int baseline = 64 + (int)variant * 144 + 116;
+            draw_text(renderer, 8, baseline - 54, 1, COLOR_WORKER, names[variant]);
+            for (unsigned size = 0U; size < 2U; size++) {
+                const int scale = size == 0U ? 1 : 4;
+                const int ax = (size == 0U ? 230 : 550) / scale;
+                const int y = baseline / scale;
+                renderer->clip = (building_clock_draw_rect_t){size == 0U ? 200 : 480, baseline - 116, size == 0U ? 100 : 350, 140};
+                (void)building_clock_sdl_surface_scale(renderer, (float)scale, (float)scale);
+                fill_rect(renderer, ax - 14, y + 2, 54, 2, COLOR_STEEL_DARK);
+                scene.state.elapsed_ms = ms;
+                scene.state.retaliation = (building_clock_retaliation_t){.attacker_id = 0U,
+                                                                         .thrower_id = 1U,
+                                                                         .repetitions = 7U,
+                                                                         .phase = ms < BUILDING_CLOCK_RETALIATION_ANGER_MS ? BUILDING_CLOCK_RETALIATION_ANGRY
+                                                                                  : ms < strikes_end                       ? BUILDING_CLOCK_RETALIATION_STRIKE
+                                                                                  : ms < fall_end                          ? BUILDING_CLOCK_RETALIATION_FALL
+                                                                                                                           : BUILDING_CLOCK_RETALIATION_IDLE,
+                                                                         .phase_elapsed_ms = ms < BUILDING_CLOCK_RETALIATION_ANGER_MS ? ms
+                                                                                             : ms < strikes_end                       ? ms - BUILDING_CLOCK_RETALIATION_ANGER_MS
+                                                                                                                                      : ms - strikes_end};
+                for (uint8_t id = 0U; id < 2U; id++) {
+                    scene.state.workers[id] = (building_clock_worker_t){.state = BUILDING_CLOCK_WORKER_WATCH,
+                                                                        .facing = id == 0U ? BUILDING_CLOCK_FACING_RIGHT : BUILDING_CLOCK_FACING_LEFT,
+                                                                        .current_job_id = BUILDING_CLOCK_INVALID_ID,
+                                                                        .carried_load_id = BUILDING_CLOCK_INVALID_ID,
+                                                                        .carried_debris_id = BUILDING_CLOCK_INVALID_ID,
+                                                                        .reserved_edge_id = BUILDING_CLOCK_INVALID_EDGE_ID,
+                                                                        .tended_builder_id = BUILDING_CLOCK_INVALID_ID};
+                    scene.worker_presentation_positions[id] = (building_clock_point_t){(int16_t)(ax + id * 16), (int16_t)y};
+                    if (ms >= fall_end && id == 1U)
+                        continue;
+                    if (!draw_retaliation_pose(renderer, &scene, id, ax + id * 16, y, (building_clock_draw_color_t){92, 104, 191, 255}, COLOR_WORKER, COLOR_SKIN, variant == 0U ? 8U : 10U))
+                        draw_worker(renderer, &scene, id, false);
+                }
+                if (ms >= fall_end) {
+                    scene.state.accident = (building_clock_accident_t){.phase = BUILDING_CLOCK_ACCIDENT_AFTERMATH,
+                                                                       .cause = BUILDING_CLOCK_DEATH_RETALIATION,
+                                                                       .elapsed_ms = ms - fall_end,
+                                                                       .impact = {(int16_t)(ax + 16), (int16_t)y},
+                                                                       .impact_left = (int16_t)(ax - 14),
+                                                                       .impact_right = (int16_t)(ax + 40),
+                                                                       .heaven = variant % 2U == 0U};
+                    draw_accident(renderer, &scene);
+                }
+                (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
+                renderer->clip = (building_clock_draw_rect_t){0, 0, canvas->w, canvas->h};
+            }
+        }
+        building_clock_sdl_surface_present(renderer);
+        char path[512];
+        (void)snprintf(path, sizeof(path), "%s/retaliation_%03u.png", directory, frame);
+        assert(save_png(canvas, path));
+    }
+    building_clock_sdl_surface_destroy(renderer);
+    SDL_FreeSurface(canvas);
+}
+
+static void test_retaliation_rollovers(void) {
+    static viewer_t viewer;
+    for (unsigned after_death = 0U; after_death < 2U; after_death++) {
+        memset(&viewer, 0, sizeof(viewer));
+        viewer.root_seed = DEFAULT_SEED;
+        viewer.generator_version = BUILDING_CLOCK_GENERATOR_VERSION;
+        viewer.scenario = SCENARIO_RETALIATION;
+        assert(reset_viewer(&viewer, true));
+        for (unsigned tries = 0U; tries < 600U; tries++) {
+            assert(building_clock_simulation_step(&viewer.simulation, &viewer.world, 50U).status == BUILDING_CLOCK_SIMULATION_OK);
+            if (after_death != 0U ? viewer.simulation.state.accident.deaths != 0U : viewer.simulation.state.retaliation.phase == BUILDING_CLOCK_RETALIATION_STRIKE)
+                break;
+        }
+        assert(after_death != 0U ? viewer.simulation.state.accident.deaths == 1U : viewer.simulation.state.retaliation.phase == BUILDING_CLOCK_RETALIATION_STRIKE);
+        /* Isolate this incident; the immediate-test scenario otherwise keeps
+         * its 100% opportunity policy through the later quiet minute too. */
+        viewer.simulation.incident_policy.retaliation_per_mille = 0U;
+        assert(building_clock_simulation_set_time(&viewer.simulation, &viewer.world, 14U, 38U) == BUILDING_CLOCK_SIMULATION_OK);
+        for (unsigned quantum = 0U; quantum < 3600U; quantum++)
+            assert(building_clock_simulation_step(&viewer.simulation, &viewer.world, 50U).status == BUILDING_CLOCK_SIMULATION_OK);
+        assert(!building_clock_simulation_transition_active(&viewer.simulation));
+        assert(viewer.simulation.state.retaliation.phase == BUILDING_CLOCK_RETALIATION_IDLE && viewer.simulation.metrics.evacuation_failures == 0U);
+        assert(viewer.simulation.state.accident.deaths == after_death && viewer.simulation.state.accident.replacements == after_death);
+        assert(viewer.simulation.state.retaliation.cancelled == (after_death == 0U ? 1U : 0U));
+        for (uint8_t id = 0U; id < viewer.simulation.state.worker_count; id++)
+            assert(viewer.simulation.state.workers[id].route_purpose != BUILDING_CLOCK_WORKER_ROUTE_RETALIATION);
+    }
+    puts("Generated-world rollovers during strikes and after death: safe cancellation/irreversible replacement, reconstruction completed");
+}
+
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
@@ -565,6 +784,8 @@ int main(int argc, char** argv) {
         save_break_studies(argv[2], false);
     if (argc == 3 && strcmp(argv[1], "--balance-studies") == 0)
         save_break_studies(argv[2], true);
+    if (argc == 3 && strcmp(argv[1], "--retaliation-studies") == 0)
+        save_retaliation_studies(argv[2]);
     if (argc == 2 && strcmp(argv[1], "--natural-breaks") == 0)
         measure_natural_breaks();
     test_timing_and_landings(&world);
@@ -574,6 +795,10 @@ int main(int argc, char** argv) {
     test_useful_work_interrupts();
     test_wobble_expiry(renderer, canvas);
     test_real_throw_persists(renderer, canvas);
+    test_retaliation_rollovers();
+    test_retaliation_styles(renderer, canvas);
+    test_retaliation_blood_continuity(renderer, canvas);
+    test_retaliation_sinking(renderer, canvas);
     puts("Break animation timing, landing, replay, read-only rendering and interruptions passed");
     prepare_break_scene(&scene, &world);
     const bool benchmark = argc == 2 && strcmp(argv[1], "--benchmark") == 0;
@@ -593,7 +818,7 @@ int main(int argc, char** argv) {
         }
         printf("Break rendering: four workers, repeat=%u, %.3f us/frame\n", repeat, (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 20000.0);
     }
-    for (unsigned pose = 0U; benchmark && pose < 3U; pose++) {
+    for (unsigned pose = 0U; benchmark && pose < 4U; pose++) {
         prepare_break_scene(&scene, &world);
         for (uint8_t id = 0U; id < scene.state.worker_count; id++) {
             scene.state.workers[id].state = BUILDING_CLOCK_WORKER_WALK;
@@ -602,6 +827,12 @@ int main(int argc, char** argv) {
         const clock_t start = clock();
         for (unsigned frame = 0U; frame < 50000U; frame++) {
             scene.state.elapsed_ms = frame * 30U;
+            if (pose == 3U)
+                scene.state.retaliation = (building_clock_retaliation_t){.phase = BUILDING_CLOCK_RETALIATION_STRIKE,
+                                                                         .attacker_id = 0U,
+                                                                         .thrower_id = 1U,
+                                                                         .repetitions = 21U,
+                                                                         .phase_elapsed_ms = frame * 30U % (21U * BUILDING_CLOCK_RETALIATION_STRIKE_MS)};
             for (uint8_t id = 0U; id < scene.state.worker_count; id++) {
                 if (pose == 2U)
                     scene.state.workers[id].balance = (building_clock_balance_t){.started_ms = scene.state.elapsed_ms - frame % 80U * 30U, .duration_ms = 2500U, .direction = 1};
@@ -609,7 +840,8 @@ int main(int argc, char** argv) {
             }
         }
         printf("Four workers host draw CPU (%s): %.3f us/frame (no clear/presentation; not ESP32 timing)\n",
-               pose == 2U   ? "balancing"
+               pose == 3U   ? "retaliation"
+               : pose == 2U ? "balancing"
                : pose == 1U ? "drunken"
                             : "sober",
                (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 50000.0);

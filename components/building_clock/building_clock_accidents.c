@@ -32,13 +32,14 @@ void building_clock_accidents_init(building_clock_simulation_t* s, const buildin
                                                             .edge_distance = 10U,
                                                             .edge_fall_per_mille = 120U,
                                                             .bottle_edge_fall_per_mille = 650U,
-                                                            .bottle_collisions = true};
+                                                            .bottle_collisions = true,
+                                                            .retaliation_per_mille = 20U};
     s->state.balance_events.next_start_ms = s->state.elapsed_ms + varied_interval(s, s->incident_policy.balance_interval_ms);
 }
 
 bool building_clock_incidents_set_policy(building_clock_simulation_t* s, const building_clock_incident_policy_t* p) {
     if (s == NULL || p == NULL || p->balance_interval_ms > 86400000U || p->recovery_min_ms < 2000U || p->recovery_max_ms > 3000U || p->recovery_max_ms < p->recovery_min_ms || p->edge_distance > 24U ||
-        p->edge_fall_per_mille > 1000U || p->bottle_edge_fall_per_mille > 1000U)
+        p->edge_fall_per_mille > 1000U || p->bottle_edge_fall_per_mille > 1000U || p->retaliation_per_mille > 1000U)
         return false;
     s->incident_policy = *p;
     s->state.balance_events.next_start_ms = s->state.elapsed_ms + varied_interval(s, p->balance_interval_ms);
@@ -113,7 +114,8 @@ building_clock_point_t building_clock_accident_fall_position(const building_cloc
 }
 
 static bool trigger_worker(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate, uint8_t selected, bool probe, bool at_edge) {
-    if (s == NULL || world == NULL || fate > BUILDING_CLOCK_AFTERLIFE_HELL || s->state.accident.phase != BUILDING_CLOCK_ACCIDENT_IDLE || critical_work(s))
+    if (s == NULL || world == NULL || fate > BUILDING_CLOCK_AFTERLIFE_HELL || s->state.accident.phase != BUILDING_CLOCK_ACCIDENT_IDLE ||
+        s->state.retaliation.phase >= BUILDING_CLOCK_RETALIATION_ANGRY || critical_work(s))
         return false;
     for (uint8_t worker = 0U; worker < s->state.worker_count; worker++) {
         if (selected != BUILDING_CLOCK_INVALID_ID && worker != selected)
@@ -264,6 +266,197 @@ void building_clock_balance_step(building_clock_simulation_t* s, const building_
     }
 }
 
+static void offer_retaliation(building_clock_simulation_t* s, uint8_t owner, const building_clock_bottle_throw_t* bottle) {
+    building_clock_retaliation_t* r = &s->state.retaliation;
+    if (bottle->hit_kind != BUILDING_CLOCK_BALANCE_BOTTLE_HEAD || s->incident_policy.retaliation_per_mille == 0U || r->phase != BUILDING_CLOCK_RETALIATION_IDLE || critical_work(s) ||
+        s->state.preparation.active || s->state.accident.phase != BUILDING_CLOCK_ACCIDENT_IDLE || s->state.workers[owner].incarnation != bottle->thrower_incarnation ||
+        s->state.workers[bottle->hit_worker_id].balance.cause != BUILDING_CLOCK_BALANCE_BOTTLE_HEAD || s->state.workers[bottle->hit_worker_id].balance.duration_ms == 0U)
+        return;
+    if (building_clock_random_bounded(&s->accident_random, 1000U) >= s->incident_policy.retaliation_per_mille)
+        return;
+    r->phase = BUILDING_CLOCK_RETALIATION_RECOVER;
+    r->started_ms = s->state.elapsed_ms;
+    r->phase_elapsed_ms = 0U;
+    r->attacker_id = bottle->hit_worker_id;
+    r->thrower_id = owner;
+    r->attacker_incarnation = bottle->hit_incarnation;
+    r->thrower_incarnation = bottle->thrower_incarnation;
+    r->repetitions = (uint8_t)building_clock_random_range(&s->accident_random, 7U, 22U);
+    r->started++;
+}
+
+static void release_retaliation_worker(building_clock_simulation_t* s, const building_clock_world_t* world, uint8_t id, uint8_t incarnation) {
+    if (id >= s->state.worker_count)
+        return;
+    building_clock_worker_t* w = &s->state.workers[id];
+    if (w->incarnation != incarnation || w->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_RETALIATION)
+        return;
+    /* Finish an occupied edge normally, including releasing both reservations.
+     * A minute recall may discard the rest of the route at the next node. */
+    w->route_purpose = BUILDING_CLOCK_WORKER_ROUTE_SITE_ENTRY;
+    if (w->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID && w->route_node_index >= w->route_edge_count) {
+        w->route_purpose = BUILDING_CLOCK_WORKER_ROUTE_NONE;
+        w->route_node_count = w->route_edge_count = w->route_node_index = 0U;
+        if (w->current_node_id < world->navigation.node_count &&
+            (w->position.x != world->navigation.nodes[w->current_node_id].position.x || w->position.y != world->navigation.nodes[w->current_node_id].position.y))
+            w->platform_activity_phase = BUILDING_CLOCK_PLATFORM_RETURN;
+    }
+    w->state = BUILDING_CLOCK_WORKER_CHOOSE_JOB;
+    if (w->reserved_edge_id < world->navigation.edge_count)
+        w->state = world->navigation.edges[w->reserved_edge_id].kind == BUILDING_CLOCK_NAV_EDGE_CLIMB ? BUILDING_CLOCK_WORKER_CLIMB : BUILDING_CLOCK_WORKER_WALK;
+}
+
+static void cancel_retaliation(building_clock_simulation_t* s, const building_clock_world_t* world) {
+    building_clock_retaliation_t* r = &s->state.retaliation;
+    release_retaliation_worker(s, world, r->attacker_id, r->attacker_incarnation);
+    release_retaliation_worker(s, world, r->thrower_id, r->thrower_incarnation);
+    r->phase = BUILDING_CLOCK_RETALIATION_IDLE;
+    r->cancelled++;
+}
+
+static uint8_t meeting_platform(const building_clock_world_t* world, building_clock_point_t a, building_clock_point_t b) {
+    for (uint8_t id = 0U; id < world->platform_count; id++) {
+        const building_clock_platform_t* p = &world->platforms[id];
+        if (a.y == p->surface_y && b.y == p->surface_y && a.x >= p->x_start + 8 && a.x <= p->x_end - 8 && b.x >= p->x_start + 8 && b.x <= p->x_end - 8)
+            return id;
+    }
+    return BUILDING_CLOCK_INVALID_ID;
+}
+
+static bool plan_retaliation_approach(building_clock_simulation_t* s, const building_clock_world_t* world) {
+    building_clock_retaliation_t* r = &s->state.retaliation;
+    building_clock_worker_t* a = &s->state.workers[r->attacker_id];
+    const building_clock_worker_t* b = &s->state.workers[r->thrower_id];
+    const uint8_t platform_id = meeting_platform(world, a->position, b->position);
+    if (platform_id != BUILDING_CLOCK_INVALID_ID) {
+        a->platform_activity_position = (building_clock_point_t){(int16_t)(b->position.x + (a->position.x < b->position.x ? -16 : 16)), b->position.y};
+        if (a->platform_activity_position.x < world->platforms[platform_id].x_start + 8 || a->platform_activity_position.x > world->platforms[platform_id].x_end - 8)
+            return false;
+        a->platform_activity_phase = BUILDING_CLOCK_PLATFORM_WALK_OUT;
+        a->state = BUILDING_CLOCK_WORKER_WALK;
+        return true;
+    }
+    building_clock_route_t route;
+    const building_clock_route_request_t request = {.start_node_id = a->current_node_id, .destination_node_id = b->current_node_id};
+    if (building_clock_find_route(world, &s->navigation, &request, &route) != BUILDING_CLOCK_ROUTE_OK || route.edge_count == 0U)
+        return false;
+    a->destination_node_id = b->current_node_id;
+    a->route_node_count = route.node_count;
+    a->route_edge_count = route.edge_count;
+    a->route_node_index = 0U;
+    memcpy(a->route_node_ids, route.node_ids, route.node_count);
+    for (uint8_t edge = 0U; edge < route.edge_count; edge++)
+        a->route_edge_ids[edge] = (uint8_t)route.edge_ids[edge];
+    a->state = BUILDING_CLOCK_WORKER_CHOOSE_JOB;
+    return true;
+}
+
+static void retaliation_death(building_clock_simulation_t* s, const building_clock_world_t* world) {
+    building_clock_retaliation_t* r = &s->state.retaliation;
+    building_clock_worker_t* w = &s->state.workers[r->thrower_id];
+    building_clock_accident_t* death = &s->state.accident;
+    const uint32_t started = death->started + 1U, deaths = death->deaths + 1U, replacements = death->replacements, aborted = death->aborted;
+    *death = (building_clock_accident_t){.started = started,
+                                         .deaths = deaths,
+                                         .replacements = replacements,
+                                         .aborted = aborted,
+                                         .phase = BUILDING_CLOCK_ACCIDENT_AFTERMATH,
+                                         .cause = BUILDING_CLOCK_DEATH_RETALIATION,
+                                         .worker_id = r->thrower_id,
+                                         .entry_node_id = BUILDING_CLOCK_INVALID_ID,
+                                         .impact = w->position,
+                                         .appearance = (uint8_t)((r->thrower_id + w->incarnation) % 2U)};
+    for (uint8_t p = 0U; p < world->platform_count; p++) {
+        const building_clock_platform_t* floor = &world->platforms[p];
+        if (w->position.y == floor->surface_y && w->position.x >= floor->x_start && w->position.x <= floor->x_end) {
+            death->impact_left = floor->x_start;
+            death->impact_right = floor->x_end;
+            break;
+        }
+    }
+    death->seed = building_clock_random_next(&s->accident_random);
+    death->heaven = (death->seed & 1U) != 0U;
+    building_clock_navigation_release_owner(&s->navigation, r->thrower_id);
+    for (uint8_t id = 0U; id < BUILDING_CLOCK_MAX_JOBS; id++) {
+        building_clock_job_t* job = &s->state.jobs[id];
+        if (job->reserved_worker_id == r->thrower_id && (job->status == BUILDING_CLOCK_JOB_COMPLETE || job->status == BUILDING_CLOCK_JOB_CANCELLED))
+            job->reserved_worker_id = BUILDING_CLOCK_INVALID_ID;
+    }
+    w->presence = BUILDING_CLOCK_WORKER_ABSENT;
+    w->route_purpose = BUILDING_CLOCK_WORKER_ROUTE_NONE;
+    w->route_node_count = w->route_edge_count = w->route_node_index = 0U;
+    w->platform_activity_phase = BUILDING_CLOCK_PLATFORM_NONE;
+    w->state = BUILDING_CLOCK_WORKER_WAIT;
+    release_retaliation_worker(s, world, r->attacker_id, r->attacker_incarnation);
+    r->completed++;
+    r->phase = BUILDING_CLOCK_RETALIATION_IDLE;
+}
+
+void building_clock_retaliation_step(building_clock_simulation_t* s, const building_clock_world_t* world, uint32_t delta) {
+    building_clock_retaliation_t* r = &s->state.retaliation;
+    if (r->phase == BUILDING_CLOCK_RETALIATION_IDLE)
+        return;
+    if (r->attacker_id >= s->state.worker_count || r->thrower_id >= s->state.worker_count) {
+        cancel_retaliation(s, world);
+        return;
+    }
+    building_clock_worker_t* a = &s->state.workers[r->attacker_id];
+    building_clock_worker_t* b = &s->state.workers[r->thrower_id];
+    if (critical_work(s) || s->state.preparation.active || s->state.accident.phase != BUILDING_CLOCK_ACCIDENT_IDLE || s->state.elapsed_ms - r->started_ms > BUILDING_CLOCK_RETALIATION_TIMEOUT_MS ||
+        a->presence != BUILDING_CLOCK_WORKER_PRESENT || b->presence != BUILDING_CLOCK_WORKER_PRESENT || a->incarnation != r->attacker_incarnation || b->incarnation != r->thrower_incarnation ||
+        a->current_job_id != BUILDING_CLOCK_INVALID_ID || b->current_job_id != BUILDING_CLOCK_INVALID_ID || a->carried_load_id != BUILDING_CLOCK_INVALID_ID ||
+        b->carried_load_id != BUILDING_CLOCK_INVALID_ID ||
+        (r->phase != BUILDING_CLOCK_RETALIATION_RECOVER && (a->balance.duration_ms != 0U || b->balance.duration_ms != 0U || a->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_RETALIATION ||
+                                                            b->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_RETALIATION))) {
+        cancel_retaliation(s, world);
+        return;
+    }
+    r->phase_elapsed_ms += delta;
+    if (r->phase == BUILDING_CLOCK_RETALIATION_RECOVER) {
+        if (a->balance.duration_ms != 0U || b->balance.duration_ms != 0U)
+            return;
+        if (!free_worker(s, r->attacker_id) || !free_worker(s, r->thrower_id) || !on_platform(world, a->position) || !on_platform(world, b->position) ||
+            a->current_node_id >= world->navigation.node_count || b->current_node_id >= world->navigation.node_count || building_clock_navigation_node_capacity(world, b->current_node_id) < 2U) {
+            cancel_retaliation(s, world);
+            return;
+        }
+        building_clock_upkeep_interrupt(s, world, r->attacker_id);
+        building_clock_upkeep_interrupt(s, world, r->thrower_id);
+        a->route_purpose = b->route_purpose = BUILDING_CLOCK_WORKER_ROUTE_RETALIATION;
+        a->route_node_count = a->route_edge_count = a->route_node_index = 0U;
+        b->route_node_count = b->route_edge_count = b->route_node_index = 0U;
+        b->platform_activity_phase = BUILDING_CLOCK_PLATFORM_NONE;
+        a->platform_activity_phase = meeting_platform(world, a->position, b->position) != BUILDING_CLOCK_INVALID_ID ? BUILDING_CLOCK_PLATFORM_NONE : BUILDING_CLOCK_PLATFORM_RETURN;
+        a->state = b->state = BUILDING_CLOCK_WORKER_WATCH;
+        r->phase = BUILDING_CLOCK_RETALIATION_ANGRY;
+        r->phase_elapsed_ms = 0U;
+    } else if (r->phase == BUILDING_CLOCK_RETALIATION_ANGRY && r->phase_elapsed_ms >= BUILDING_CLOCK_RETALIATION_ANGER_MS && a->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE) {
+        if (!plan_retaliation_approach(s, world)) {
+            cancel_retaliation(s, world);
+            return;
+        }
+        r->phase = BUILDING_CLOCK_RETALIATION_APPROACH;
+        r->phase_elapsed_ms = 0U;
+    } else if (r->phase == BUILDING_CLOCK_RETALIATION_APPROACH) {
+        if (meeting_platform(world, a->position, b->position) != BUILDING_CLOCK_INVALID_ID &&
+            (a->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID || world->navigation.edges[a->reserved_edge_id].kind == BUILDING_CLOCK_NAV_EDGE_WALK)) {
+            if (abs(a->position.x - b->position.x) <= 16 && abs(a->position.x - b->position.x) >= 10) {
+                a->platform_activity_phase = BUILDING_CLOCK_PLATFORM_NONE;
+                a->facing = a->position.x < b->position.x ? BUILDING_CLOCK_FACING_RIGHT : BUILDING_CLOCK_FACING_LEFT;
+                b->facing = a->facing == BUILDING_CLOCK_FACING_RIGHT ? BUILDING_CLOCK_FACING_LEFT : BUILDING_CLOCK_FACING_RIGHT;
+                a->state = b->state = BUILDING_CLOCK_WORKER_WATCH;
+                r->phase = BUILDING_CLOCK_RETALIATION_STRIKE;
+                r->phase_elapsed_ms = 0U;
+            } else if (a->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID && a->route_node_index >= a->route_edge_count && a->platform_activity_phase != BUILDING_CLOCK_PLATFORM_WALK_OUT)
+                (void)plan_retaliation_approach(s, world);
+        }
+    } else if (r->phase == BUILDING_CLOCK_RETALIATION_STRIKE && r->phase_elapsed_ms >= (uint32_t)r->repetitions * BUILDING_CLOCK_RETALIATION_STRIKE_MS) {
+        r->phase = BUILDING_CLOCK_RETALIATION_FALL;
+        r->phase_elapsed_ms = 0U;
+    } else if (r->phase == BUILDING_CLOCK_RETALIATION_FALL && r->phase_elapsed_ms >= BUILDING_CLOCK_RETALIATION_FALL_MS)
+        retaliation_death(s, world);
+}
+
 void building_clock_bottles_step(building_clock_simulation_t* s, const building_clock_world_t* world, const building_clock_point_t previous_positions[BUILDING_CLOCK_MAX_WORKERS],
                                  uint16_t previous_present_mask, uint32_t delta) {
     if (!s->incident_policy.bottle_collisions || delta == 0U)
@@ -316,6 +509,7 @@ void building_clock_bottles_step(building_clock_simulation_t* s, const building_
                     s->state.workers[id].balance.started_ms = b->elapsed_ms + age;
                     s->state.workers[id].balance.direction = (int8_t)-b->direction;
                 }
+                offer_retaliation(s, owner, b);
                 break;
             }
             if (b->hit_kind != BUILDING_CLOCK_BALANCE_NONE || age == last)
@@ -418,7 +612,7 @@ static void automatic_accident(building_clock_simulation_t* s, const building_cl
 bool building_clock_accident_particle(const building_clock_accident_t* a, unsigned index, uint32_t age, building_clock_point_t* p) {
     static const int16_t vx[BUILDING_CLOCK_ACCIDENT_PARTICLES] = {-48, -35, -22, -10, 0, 12, 25, 39, 48, -43, -29, -15, 8, 20, 32, 44};
     static const int16_t vy[BUILDING_CLOCK_ACCIDENT_PARTICLES] = {135, 158, 177, 188, 190, 181, 167, 142, 128, 148, 172, 185, 188, 175, 155, 136};
-    if (a == NULL || p == NULL || index >= BUILDING_CLOCK_ACCIDENT_PARTICLES)
+    if (a == NULL || p == NULL || a->cause != BUILDING_CLOCK_DEATH_FALL || index >= BUILDING_CLOCK_ACCIDENT_PARTICLES)
         return false;
     const uint32_t delay = index < 4U ? 0U : ((a->seed >> (index % 24U)) & 3U) * 30U;
     if (age < delay)
@@ -553,14 +747,14 @@ void building_clock_accidents_step(building_clock_simulation_t* s, const buildin
         a->next_start_ms = s->state.elapsed_ms + next_interval(s);
         return;
     }
-    if (a->elapsed_ms < a->approach_ms) {
+    if (a->phase != BUILDING_CLOCK_ACCIDENT_AFTERMATH && a->elapsed_ms < a->approach_ms) {
         w->position.x = (int16_t)(a->start.x + (a->ledge.x - a->start.x) * (int)a->elapsed_ms / (int)a->approach_ms);
         w->state = BUILDING_CLOCK_WORKER_WALK;
-    } else if (a->elapsed_ms < fall_start) {
+    } else if (a->phase != BUILDING_CLOCK_ACCIDENT_AFTERMATH && a->elapsed_ms < fall_start) {
         a->phase = BUILDING_CLOCK_ACCIDENT_STUMBLE;
         w->position = a->ledge;
         w->state = BUILDING_CLOCK_WORKER_WATCH;
-    } else if (a->elapsed_ms < a->impact_ms) {
+    } else if (a->phase != BUILDING_CLOCK_ACCIDENT_AFTERMATH && a->elapsed_ms < a->impact_ms) {
         a->phase = BUILDING_CLOCK_ACCIDENT_FALL;
         w->position = building_clock_accident_fall_position(a, a->elapsed_ms - fall_start);
     } else {
