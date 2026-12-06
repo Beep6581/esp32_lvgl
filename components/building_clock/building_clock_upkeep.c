@@ -24,6 +24,8 @@ static bool clear_ladders(const building_clock_world_t* world, building_clock_po
 }
 
 static bool available(const building_clock_worker_t* worker) {
+    if (worker->balance.duration_ms != 0U)
+        return false;
     return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->current_job_id == BUILDING_CLOCK_INVALID_ID && worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_NONE &&
            worker->rope.phase == BUILDING_CLOCK_ROPE_NONE && worker->carried_load_id == BUILDING_CLOCK_INVALID_ID && worker->carried_debris_id == BUILDING_CLOCK_INVALID_ID &&
            worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE && (worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_REST);

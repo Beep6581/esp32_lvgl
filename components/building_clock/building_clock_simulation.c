@@ -971,7 +971,7 @@ building_clock_simulation_status_t building_clock_simulation_recycle_job(buildin
 }
 
 static bool worker_can_do_job(const building_clock_worker_t* worker, const building_clock_job_t* job, uint64_t elapsed_ms) {
-    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && job->status == BUILDING_CLOCK_JOB_PENDING && job->earliest_start_elapsed_ms <= elapsed_ms &&
+    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && job->status == BUILDING_CLOCK_JOB_PENDING && job->earliest_start_elapsed_ms <= elapsed_ms &&
            (worker->capabilities & job->required_worker_capabilities) == job->required_worker_capabilities;
 }
 
@@ -2213,7 +2213,7 @@ static void advance_rope(building_clock_simulation_t* simulation, const building
 
 static void advance_worker(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id, uint32_t elapsed_ms) {
     building_clock_worker_t* worker = &simulation->state.workers[worker_id];
-    if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT)
+    if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U)
         return;
     uint32_t remaining_ms = elapsed_ms;
 
@@ -2298,7 +2298,7 @@ static void advance_worker(building_clock_simulation_t* simulation, const buildi
                     if (previous_behavior_ms < release_ms && worker->behavior_timer_ms >= release_ms) {
                         simulation->state.bottle_throws[worker_id] = (building_clock_bottle_throw_t){
                             .elapsed_ms = simulation->state.elapsed_ms - (worker->behavior_timer_ms - release_ms),
-                            .origin = worker->position,
+                            .origin = building_clock_worker_presentation_position(world, &simulation->state, worker_id),
                             .direction = (int8_t)((worker->facing == BUILDING_CLOCK_FACING_LEFT ? -1 : 1) * (worker->throw_forward ? -1 : 1)),
                         };
                         worker->drunk_until_ms = simulation->state.bottle_throws[worker_id].elapsed_ms + BUILDING_CLOCK_DRUNK_MS;
@@ -4394,7 +4394,7 @@ static void enforce_active_hazards(building_clock_simulation_t* simulation, cons
 static void prepare_workers_for_quantum(building_clock_simulation_t* simulation, const building_clock_world_t* world) {
     for (uint8_t worker_id = 0U; worker_id < simulation->state.worker_count; worker_id++) {
         building_clock_worker_t* worker = &simulation->state.workers[worker_id];
-        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT)
+        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U)
             continue;
         if (worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_PREPOSITION && worker->reserved_edge_id == BUILDING_CLOCK_INVALID_EDGE_ID &&
             (!simulation->state.preparation.active || worker->current_job_id != BUILDING_CLOCK_INVALID_ID)) {
@@ -4451,7 +4451,7 @@ static void prepare_workers_for_quantum(building_clock_simulation_t* simulation,
     }
     for (uint8_t worker_id = 0U; worker_id < simulation->state.worker_count; worker_id++) {
         const building_clock_worker_t* worker = &simulation->state.workers[worker_id];
-        if (worker->rope.phase == BUILDING_CLOCK_ROPE_NONE && worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE &&
+        if (worker->balance.duration_ms == 0U && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE && worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE &&
             (worker->state == BUILDING_CLOCK_WORKER_CHOOSE_JOB || worker->state == BUILDING_CLOCK_WORKER_WAIT || worker->state == BUILDING_CLOCK_WORKER_YIELD_OR_TURN ||
              worker->state == BUILDING_CLOCK_WORKER_AVOID_DANGER) &&
             worker->route_node_index < worker->route_edge_count) {
@@ -4481,9 +4481,9 @@ static void position_future_clearers(building_clock_simulation_t* simulation, co
     building_clock_route_t best_route;
     for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
         building_clock_worker_t* worker = &simulation->state.workers[id];
-        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->current_job_id != BUILDING_CLOCK_INVALID_ID || worker->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID ||
-            worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE || worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE ||
-            (forecast->positioned_worker_mask & (uint16_t)(1U << id)) != 0U)
+        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U || worker->current_job_id != BUILDING_CLOCK_INVALID_ID ||
+            worker->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID || worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE ||
+            worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE || (forecast->positioned_worker_mask & (uint16_t)(1U << id)) != 0U)
             continue;
         /* Reserve nearby ground crew, not roof workers who would descend
          * against the kit couriers on the very ladder being prepared. */
@@ -4573,8 +4573,9 @@ static void update_optional_rope_tenders(building_clock_simulation_t* simulation
     uint16_t assisted = 0U;
     for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
         building_clock_worker_t* worker = &simulation->state.workers[id];
-        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || (worker->capabilities & BUILDING_CLOCK_WORKER_CAN_RIG) == 0U || worker->current_job_id != BUILDING_CLOCK_INVALID_ID ||
-            worker->carried_load_id != BUILDING_CLOCK_INVALID_ID || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE || worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE ||
+        if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->balance.duration_ms != 0U || (worker->capabilities & BUILDING_CLOCK_WORKER_CAN_RIG) == 0U ||
+            worker->current_job_id != BUILDING_CLOCK_INVALID_ID || worker->carried_load_id != BUILDING_CLOCK_INVALID_ID || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE ||
+            worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE ||
             (worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_NONE && worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_REST) ||
             point_in_active_hazard(simulation, worker->position)) {
             continue;
@@ -4666,6 +4667,23 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
     uint32_t remaining_ms = result.processed_ms;
     while (remaining_ms > 0U) {
         const uint32_t quantum_ms = remaining_ms < BUILDING_CLOCK_SIMULATION_QUANTUM_MS ? remaining_ms : BUILDING_CLOCK_SIMULATION_QUANTUM_MS;
+        building_clock_point_t previous_positions[BUILDING_CLOCK_MAX_WORKERS];
+        uint16_t previous_present_mask = 0U;
+        bool track_bottles = false;
+        if (simulation->incident_policy.bottle_collisions)
+            for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
+                const building_clock_bottle_throw_t* bottle = &simulation->state.bottle_throws[id];
+                track_bottles |= simulation->state.workers[id].state == BUILDING_CLOCK_WORKER_DRINK ||
+                                 (bottle->direction != 0 && bottle->hit_kind == BUILDING_CLOCK_BALANCE_NONE && bottle->elapsed_ms <= simulation->state.elapsed_ms + quantum_ms &&
+                                  (bottle->elapsed_ms > simulation->state.elapsed_ms || simulation->state.elapsed_ms - bottle->elapsed_ms <= BUILDING_CLOCK_BOTTLE_FLIGHT_MS));
+            }
+        /* Most quanta have no bottle in flight or about to be released. */
+        if (track_bottles)
+            for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
+                previous_positions[id] = building_clock_worker_presentation_position(world, &simulation->state, id);
+                if (simulation->state.workers[id].presence == BUILDING_CLOCK_WORKER_PRESENT)
+                    previous_present_mask |= (uint16_t)(1U << id);
+            }
         for (uint8_t id = 0U; id < simulation->state.worker_count; id++) {
             building_clock_worker_t* worker = &simulation->state.workers[id];
             worker->rope.moved_vertically = false;
@@ -4688,6 +4706,7 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
         }
         building_clock_upkeep_tick(simulation, quantum_ms);
         enforce_active_hazards(simulation, world);
+        building_clock_balance_step(simulation, world);
         schedule_site_recovery(simulation, world);
         position_future_clearers(simulation, world);
         prepare_workers_for_quantum(simulation, world);
@@ -4700,6 +4719,8 @@ building_clock_simulation_step_result_t building_clock_simulation_step(building_
         update_optional_rope_tenders(simulation, world);
         update_platform_passing(simulation, world);
         building_clock_animals_step(simulation, world, quantum_ms);
+        if (track_bottles)
+            building_clock_bottles_step(simulation, world, previous_positions, previous_present_mask, quantum_ms);
         building_clock_accidents_step(simulation, world, quantum_ms);
         update_peak_active_workers(simulation);
         remaining_ms -= quantum_ms;

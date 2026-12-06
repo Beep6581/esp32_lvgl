@@ -1,0 +1,96 @@
+Clock - Builders incremental handoff: balance loss and bottle contacts
+2026-12-06; base commit 464b9d6; buildclock; included in the balance/bottle commit.
+
+Implemented
+-----------
+Workers use selected balance animation E "One Foot": they can struggle for
+2-3 seconds, recover, or suffer an eligible near-edge
+fall using the existing accident/death/afterlife/replacement sequence. Original
+jobs, cargo and reservations remain owned while the action is paused; hazards
+and preparation take priority. Bottle contacts are simulation events, not
+renderer guesses. The recorded victim slot/incarnation, head/body kind, age and
+position drive the visible impact flash, broken glass and balance reaction.
+Repeated contact cannot restart recovery indefinitely. No retaliation.
+
+Architecture/configuration
+--------------------------
+No collision engine or particle objects. Shared integer geometry computes the
+same ballistic path, platform landing and broad-platform worker anchors for
+simulation and rendering. At most nine bottles by nine workers are sampled
+every 5 ms within a 50 ms quantum, only while unhit bottles are flying.
+Contacts use coarse head/body rectangles, not pixel-perfect silhouettes.
+
+building_clock_incidents_set_policy() defaults:
+  spontaneous site opportunity: 120000 ms +/-20%; zero disables spontaneous;
+  recovery: 2000..3000 ms;
+  edge distance: 10 logical units;
+  conditional stumble fall: 120/1000; bottle edge fall: 650/1000;
+  bottle contacts enabled.
+Quiet spontaneous starts require free, unladen workers on real platforms.
+Fatal outcomes preserve existing stricter accident eligibility, including no
+critical construction, no owned cargo/job/equipment, and a real safe lower
+surface. Busy/gripping workers can react but cannot be killed by this pass.
+Evacuation/preparation overrides balance. Drunken exposure is doubled once:
+spontaneous start exposure OR bottle conditional fall risk, not both links.
+Drunken bottle fall probability is capped at 950/1000; recovery remains possible.
+The accepted one-third drunken walking speed and eight-second expiry are intact.
+
+Measurements and verification
+----------------------------
+21/21 core tests and 20/20 viewer tests pass. Tests cover head/body distinction,
+single contact, platform occlusion, deterministic replay, recovery/job and cargo
+ownership, cancellation, evacuation, actual death/replacement and rollover.
+Full-vs-dirty RGB565 rendering tests include balance, impacts and interpolation.
+ASan/UBSan checks cover balance and renderer/break paths, with leak checking off.
+ESP-IDF Builders firmware builds and was flashed after selecting E "One Foot".
+A short serial smoke check reports 33.3 FPS and zero simulation errors; this
+is not a matched hardware performance benchmark or visual acceptance.
+
+Matched 32 roots x five scenarios x three crew policies, collisions off/on:
+default six plus relief single-digit <=60 s: 86/96 (89.6%) -> 85/96 (88.5%).
+Both fail the unchanged 90% extended assertion; the baseline was already below
+target after the accepted slow-walking change. No transition timeouts.
+Single-digit mean seconds by scenario:
+  7->8: 52.918 -> 53.121; 1->2: 52.728 -> 52.728; 8->9: 51.109 -> 51.648.
+Three-digit mean: 95.442 -> 95.785; midnight: 141.156 -> 142.050.
+New threshold miss: seed 5bc5b433ee10a9b1, 8->9, 59.55 -> 61.60 s.
+Trace isolates worker 2 carrying load 5 for PLACE_SECTION job 1: a head hit
+pauses it at 50.70..52.80 s (2125 ms configured recovery). Other five hits in
+that case affect idle/break workers. Retiming changes some subsequent assignment
+orders; not every delay equals the sum of recovery durations. Speeds/actions
+were not accelerated to hide the regression.
+
+Target ELF sizeof: worker 352 (+24), bottle 24 (+8), state 11264 (+328),
+simulation 12224 (+344), snapshot 12064 (+328) bytes. Three snapshot copies add
+984 bytes; no framebuffer, cache or capacity increase. Host CPU, not ESP32:
+collision update 0/1/9 flying bottles against nine workers: 0.007/0.610/2.709 us;
+four-worker draw-only sober/drunk/balance: 1.653/1.677/1.476 us per frame.
+These microbenchmarks exclude full presentation and are not worst-case target
+latencies. Dirty-tile architecture, display configuration and cadence unchanged.
+
+Review artifacts and commands
+-----------------------------
+Eight-row animation: build/balance_review/balance_rows.gif (A initial + B-H).
+Actual bottle contact sequence: build/balance_review/bottle_hit.mp4.
+Ordered 30-ms captures: build/balance_review/{loop_hit,bridge_hit,central_hit,
+towers_hit,lower_hit,rollover_hit,recovery}; logs beside them. Inspected native
+frames and consecutive-frame strips; the flash/glass precede struggling and
+recovery. The eight-row sheet includes native size and exact 4x views.
+
+Interactive reproduction:
+  build/building_clock_viewer/building_clock_viewer --scenario stable --bottle-test
+  build/building_clock_viewer/building_clock_viewer --scenario stable --balance-test
+The bottle fixture starts at release on an actual generated platform; contact
+is detected normally, not forced. --balance-test triggers worker 5 directly.
+Study PNG export:
+  SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_break_animation_tests --balance-studies DIRECTORY
+Matched diagnostic:
+  build/building_clock_tests/building_clock_throughput_tests 32 --case-times
+  Add --no-bottle-collisions for the control or --trace-seed 0x5bc5b433ee10a9b1.
+
+Remaining review: decide whether this small added
+throughput cost is acceptable. Busy-worker fatal accidents, pixel-mask contacts
+and retaliation remain deliberately outside this implementation. Matched hardware
+timing and artistic acceptance remain. Obsolete build outputs were deleted;
+current tests/viewer/firmware, balance-review artifacts and the required component
+cache remain. Changes are committed; the selected animation is flashed.

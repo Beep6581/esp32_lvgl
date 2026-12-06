@@ -17,6 +17,12 @@ action durations are unchanged. Generator version 6 removes vertical supports.
 
 ## Drinking, throws and short after-effects (2026-12-06)
 
+Current follow-up: recoverable balance and actual bottle-to-worker contacts are
+implemented, with E "One Foot" selected and flashed. The small incremental handoff is
+`docs/building_clock_handoff.txt`; it records the policy, measured costs,
+animation-review artifacts and the additional one-case throughput regression.
+The drinking/throwing measurements below describe the preceding checkpoint.
+
 The first refinement was committed as `4192230`, following `081d506`.
 A follow-up makes drunken platform walking three times slower,
 including upkeep and routed walks; ladders, ropes and trolley pushing retain

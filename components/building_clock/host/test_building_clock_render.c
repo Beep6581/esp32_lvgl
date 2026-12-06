@@ -79,6 +79,17 @@ static void check_scene(uint64_t seed, uint8_t hour, uint8_t minute, unsigned fr
         previous = scene;
         assert(building_clock_simulation_step(&simulation, &world, 50).processed_ms == 50);
         assert(building_clock_scene_capture(&world, &simulation, &scene) == BUILDING_CLOCK_SCENE_OK);
+        /* Presentation fixtures exercise new damage, expiry and interpolation
+         * without changing the construction simulation being compared. */
+        if (frame >= 10U && frame < 60U) {
+            scene.state.workers[1].balance = (building_clock_balance_t){.started_ms = 500U, .duration_ms = 2500U, .cause = BUILDING_CLOCK_BALANCE_BOTTLE_HEAD, .direction = -1};
+            scene.state.bottle_throws[0] = (building_clock_bottle_throw_t){.elapsed_ms = 500U,
+                                                                           .direction = 1,
+                                                                           .hit_kind = BUILDING_CLOCK_BALANCE_BOTTLE_HEAD,
+                                                                           .hit_age_ms = 100U,
+                                                                           .hit_worker_id = 1U,
+                                                                           .hit_position = {scene.state.workers[1].position.x, (int16_t)(scene.state.workers[1].position.y - 12)}};
+        }
         original = scene;
         before = simulation;
         for (unsigned pose = 0; pose < 2; pose++) {

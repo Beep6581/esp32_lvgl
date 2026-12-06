@@ -3,17 +3,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "building_clock_geometry.h"
 #include "building_clock_upkeep.h"
 
 #define REPLACEMENT_DELAY_MS 1400U
 #define DEPARTURE_DELAY_MS 900U
 
-static uint32_t next_interval(building_clock_simulation_t* s) {
-    const uint32_t interval = s->accident_interval_ms;
+static uint32_t varied_interval(building_clock_simulation_t* s, uint32_t interval) {
     const uint32_t variation = interval / 5U;
     /* Saturation bounds configuration arithmetic, not the simulation clock. */
     const uint32_t safe = interval > UINT32_MAX - variation - 1U ? UINT32_MAX - variation - 1U : interval;
     return building_clock_random_range(&s->accident_random, safe - variation, safe + variation + 1U);
+}
+
+static uint32_t next_interval(building_clock_simulation_t* s) {
+    return varied_interval(s, s->accident_interval_ms);
 }
 
 void building_clock_accidents_init(building_clock_simulation_t* s, const building_clock_world_t* world) {
@@ -22,6 +26,24 @@ void building_clock_accidents_init(building_clock_simulation_t* s, const buildin
     s->state.accident.worker_id = BUILDING_CLOCK_INVALID_ID;
     s->state.accident.entry_node_id = BUILDING_CLOCK_INVALID_ID;
     s->state.accident.next_start_ms = s->state.elapsed_ms + next_interval(s);
+    s->incident_policy = (building_clock_incident_policy_t){.balance_interval_ms = 120000U,
+                                                            .recovery_min_ms = 2000U,
+                                                            .recovery_max_ms = 3000U,
+                                                            .edge_distance = 10U,
+                                                            .edge_fall_per_mille = 120U,
+                                                            .bottle_edge_fall_per_mille = 650U,
+                                                            .bottle_collisions = true};
+    s->state.balance_events.next_start_ms = s->state.elapsed_ms + varied_interval(s, s->incident_policy.balance_interval_ms);
+}
+
+bool building_clock_incidents_set_policy(building_clock_simulation_t* s, const building_clock_incident_policy_t* p) {
+    if (s == NULL || p == NULL || p->balance_interval_ms > 86400000U || p->recovery_min_ms < 2000U || p->recovery_max_ms > 3000U || p->recovery_max_ms < p->recovery_min_ms || p->edge_distance > 24U ||
+        p->edge_fall_per_mille > 1000U || p->bottle_edge_fall_per_mille > 1000U)
+        return false;
+    s->incident_policy = *p;
+    s->state.balance_events.next_start_ms = s->state.elapsed_ms + varied_interval(s, p->balance_interval_ms);
+    s->state.balance_events.risk_fraction = 0U;
+    return true;
 }
 
 bool building_clock_accidents_set_interval(building_clock_simulation_t* s, uint32_t mean_ms) {
@@ -54,7 +76,7 @@ static bool critical_work(const building_clock_simulation_t* s) {
 
 static bool free_worker(const building_clock_simulation_t* s, uint8_t id) {
     const building_clock_worker_t* w = &s->state.workers[id];
-    if (w->presence != BUILDING_CLOCK_WORKER_PRESENT || w->current_job_id != BUILDING_CLOCK_INVALID_ID || w->carried_load_id != BUILDING_CLOCK_INVALID_ID ||
+    if (w->presence != BUILDING_CLOCK_WORKER_PRESENT || w->balance.duration_ms != 0U || w->current_job_id != BUILDING_CLOCK_INVALID_ID || w->carried_load_id != BUILDING_CLOCK_INVALID_ID ||
         w->carried_debris_id != BUILDING_CLOCK_INVALID_ID || w->rope.phase != BUILDING_CLOCK_ROPE_NONE || w->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE ||
         w->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID || w->tended_builder_id != BUILDING_CLOCK_INVALID_ID)
         return false;
@@ -90,7 +112,7 @@ building_clock_point_t building_clock_accident_fall_position(const building_cloc
     return p;
 }
 
-static bool trigger_worker(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate, uint8_t selected, bool probe) {
+static bool trigger_worker(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate, uint8_t selected, bool probe, bool at_edge) {
     if (s == NULL || world == NULL || fate > BUILDING_CLOCK_AFTERLIFE_HELL || s->state.accident.phase != BUILDING_CLOCK_ACCIDENT_IDLE || critical_work(s))
         return false;
     for (uint8_t worker = 0U; worker < s->state.worker_count; worker++) {
@@ -106,7 +128,7 @@ static bool trigger_worker(building_clock_simulation_t* s, const building_clock_
             for (int direction = -1; direction <= 1; direction += 2) {
                 const int edge = direction < 0 ? p->x_start : p->x_end;
                 const int x = edge + direction * 8;
-                if (abs(edge - w->position.x) > 96 || x < 12 || x >= BUILDING_CLOCK_WORLD_WIDTH - 12)
+                if (abs(edge - w->position.x) > (at_edge ? s->incident_policy.edge_distance : 96) || x < 12 || x >= BUILDING_CLOCK_WORLD_WIDTH - 12)
                     continue;
                 int landing = BUILDING_CLOCK_WORLD_HEIGHT;
                 uint8_t floor_id = BUILDING_CLOCK_INVALID_ID;
@@ -174,7 +196,179 @@ static bool trigger_worker(building_clock_simulation_t* s, const building_clock_
 }
 
 bool building_clock_accidents_trigger(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate) {
-    return trigger_worker(s, world, fate, BUILDING_CLOCK_INVALID_ID, false);
+    return trigger_worker(s, world, fate, BUILDING_CLOCK_INVALID_ID, false, false);
+}
+
+static bool in_danger(const building_clock_simulation_t* s, const building_clock_worker_t* w) {
+    if (w->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_EVACUATION)
+        return true;
+    for (uint8_t id = 0U; id < s->state.hazard_count; id++) {
+        const building_clock_rect_t r = s->state.hazards[id].area;
+        if (w->position.x >= r.x && w->position.x < r.x + r.width && w->position.y >= r.y && w->position.y < r.y + r.height)
+            return true;
+    }
+    return false;
+}
+
+static bool on_platform(const building_clock_world_t* world, building_clock_point_t p) {
+    for (uint8_t id = 0U; id < world->platform_count; id++) {
+        const building_clock_platform_t* floor = &world->platforms[id];
+        if (p.y == floor->surface_y && p.x >= floor->x_start && p.x <= floor->x_end)
+            return true;
+    }
+    return false;
+}
+
+bool building_clock_balance_trigger(building_clock_simulation_t* s, const building_clock_world_t* world, uint8_t id, building_clock_balance_cause_t cause) {
+    if (s == NULL || world == NULL || id >= s->state.worker_count || cause <= BUILDING_CLOCK_BALANCE_NONE || cause > BUILDING_CLOCK_BALANCE_BOTTLE_HEAD)
+        return false;
+    building_clock_worker_t* w = &s->state.workers[id];
+    if (w->presence != BUILDING_CLOCK_WORKER_PRESENT || w->balance.duration_ms != 0U || in_danger(s, w) || s->state.preparation.active)
+        return false;
+    const bool can_fall = trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, true, true);
+    uint32_t chance = cause == BUILDING_CLOCK_BALANCE_STUMBLE ? s->incident_policy.edge_fall_per_mille : s->incident_policy.bottle_edge_fall_per_mille;
+    /* Spontaneous starts already use drunken exposure. A physical hit has no
+     * probabilistic start, so its conditional fall chance gets the multiplier
+     * instead. Never multiply both links of the same incident chain. */
+    if (cause != BUILDING_CLOCK_BALANCE_STUMBLE && w->drunk_until_ms > s->state.elapsed_ms) {
+        chance *= 2U;
+        if (chance > 950U)
+            chance = 950U; /* Even a drunken victim can recover. */
+    }
+    w->balance =
+        (building_clock_balance_t){.started_ms = s->state.elapsed_ms,
+                                   .duration_ms = (uint16_t)building_clock_random_range(&s->accident_random, s->incident_policy.recovery_min_ms, (uint32_t)s->incident_policy.recovery_max_ms + 1U),
+                                   .cause = (uint8_t)cause,
+                                   .direction = w->facing == BUILDING_CLOCK_FACING_LEFT ? -1 : 1,
+                                   .fall_pending = can_fall && building_clock_random_bounded(&s->accident_random, 1000U) < chance};
+    s->state.balance_events.started++;
+    return true;
+}
+
+void building_clock_balance_step(building_clock_simulation_t* s, const building_clock_world_t* world) {
+    for (uint8_t id = 0U; id < s->state.worker_count; id++) {
+        building_clock_worker_t* w = &s->state.workers[id];
+        if (w->balance.duration_ms == 0U)
+            continue;
+        if (w->presence != BUILDING_CLOCK_WORKER_PRESENT || in_danger(s, w) || s->state.preparation.active) {
+            w->balance.duration_ms = 0U;
+            s->state.balance_events.interrupted++;
+        } else if (s->state.elapsed_ms - w->balance.started_ms >= w->balance.duration_ms) {
+            const bool fall = w->balance.fall_pending;
+            w->balance.duration_ms = 0U;
+            if (fall && trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, false, true))
+                s->state.balance_events.falls++;
+            else
+                s->state.balance_events.recovered++;
+        }
+    }
+}
+
+void building_clock_bottles_step(building_clock_simulation_t* s, const building_clock_world_t* world, const building_clock_point_t previous_positions[BUILDING_CLOCK_MAX_WORKERS],
+                                 uint16_t previous_present_mask, uint32_t delta) {
+    if (!s->incident_policy.bottle_collisions || delta == 0U)
+        return;
+    bool flying = false;
+    for (uint8_t owner = 0U; owner < s->state.worker_count; owner++) {
+        const building_clock_bottle_throw_t* b = &s->state.bottle_throws[owner];
+        flying |=
+            b->direction != 0 && b->hit_kind == BUILDING_CLOCK_BALANCE_NONE && b->elapsed_ms <= s->state.elapsed_ms && s->state.elapsed_ms - b->elapsed_ms <= BUILDING_CLOCK_BOTTLE_FLIGHT_MS + delta;
+    }
+    if (!flying)
+        return;
+    building_clock_point_t current[BUILDING_CLOCK_MAX_WORKERS];
+    for (uint8_t id = 0U; id < s->state.worker_count; id++)
+        current[id] = building_clock_worker_presentation_position(world, &s->state, id);
+    const uint64_t previous_time = s->state.elapsed_ms >= delta ? s->state.elapsed_ms - delta : 0U;
+    for (uint8_t owner = 0U; owner < s->state.worker_count; owner++) {
+        building_clock_bottle_throw_t* b = &s->state.bottle_throws[owner];
+        if (b->direction == 0 || b->hit_kind != BUILDING_CLOCK_BALANCE_NONE || b->elapsed_ms > s->state.elapsed_ms || s->state.elapsed_ms - b->elapsed_ms > BUILDING_CLOCK_BOTTLE_FLIGHT_MS + delta)
+            continue;
+        const uint32_t first = previous_time > b->elapsed_ms ? (uint32_t)(previous_time - b->elapsed_ms) : 0U;
+        const building_clock_bottle_landing_t landing = building_clock_bottle_landing(world, b->origin, b->direction);
+        uint32_t last = (uint32_t)(s->state.elapsed_ms - b->elapsed_ms);
+        if (last >= landing.elapsed_ms)
+            last = (uint32_t)landing.elapsed_ms - 1U; /* A solid surface wins over any worker below it. */
+        /* At 5-ms spacing the fastest in-world bottle moves under five pixels;
+         * expanded head/body rectangles cannot be tunnelled through. Worker
+         * anchors interpolate over the same quantum, including passing lanes. */
+        for (uint32_t age = first; age <= last;) {
+            const building_clock_point_t p = building_clock_bottle_position(b->origin, b->direction, age);
+            const uint32_t offset = (uint32_t)(b->elapsed_ms + age - previous_time);
+            for (uint8_t id = 0U; id < s->state.worker_count; id++) {
+                const building_clock_worker_t* w = &s->state.workers[id];
+                if (id == owner || (previous_present_mask & (uint16_t)(1U << id)) == 0U || w->presence != BUILDING_CLOCK_WORKER_PRESENT)
+                    continue;
+                const int x = previous_positions[id].x + (current[id].x - previous_positions[id].x) * (int)offset / (int)delta;
+                const int y = previous_positions[id].y + (current[id].y - previous_positions[id].y) * (int)offset / (int)delta;
+                const int crouch = w->state == BUILDING_CLOCK_WORKER_REST ? 5 : 0;
+                if (abs(p.x - x) > 8 || p.y < y - 22 + crouch || p.y > y + 3)
+                    continue;
+                const building_clock_balance_cause_t kind = p.y <= y - 9 + crouch ? BUILDING_CLOCK_BALANCE_BOTTLE_HEAD : BUILDING_CLOCK_BALANCE_BOTTLE_BODY;
+                b->hit_kind = (uint8_t)kind;
+                b->hit_worker_id = id;
+                b->hit_incarnation = w->incarnation;
+                b->hit_age_ms = (uint16_t)age;
+                b->hit_position = p;
+                s->state.balance_events.bottle_hits++;
+                s->state.balance_events.head_hits += kind == BUILDING_CLOCK_BALANCE_BOTTLE_HEAD ? 1U : 0U;
+                if (building_clock_balance_trigger(s, world, id, kind)) {
+                    s->state.workers[id].balance.started_ms = b->elapsed_ms + age;
+                    s->state.workers[id].balance.direction = (int8_t)-b->direction;
+                }
+                break;
+            }
+            if (b->hit_kind != BUILDING_CLOCK_BALANCE_NONE || age == last)
+                break;
+            age = last - age < 5U ? last : age + 5U;
+        }
+    }
+}
+
+static void advance_exposure(uint64_t* next, uint16_t* fraction, uint64_t now, uint32_t delta, unsigned count, unsigned drunk) {
+    if (count != 0U && drunk != 0U && *next > now) {
+        const uint64_t extra = *fraction + (uint64_t)delta * drunk * 65536U / count;
+        *fraction = (uint16_t)(extra % 65536U);
+        const uint64_t credit = extra / 65536U, left = *next - now;
+        *next -= credit < left ? credit : left;
+    }
+}
+
+static void automatic_balance(building_clock_simulation_t* s, const building_clock_world_t* world, uint32_t delta) {
+    building_clock_balance_events_t* events = &s->state.balance_events;
+    if (s->incident_policy.balance_interval_ms == 0U)
+        return;
+    bool drunken_exposure = false;
+    for (uint8_t id = 0U; id < s->state.worker_count; id++)
+        drunken_exposure |= s->state.workers[id].drunk_until_ms > s->state.elapsed_ms;
+    if ((!drunken_exposure && s->state.elapsed_ms < events->next_start_ms) || critical_work(s) || s->state.preparation.active)
+        return;
+    unsigned count = 0U, drunk = 0U;
+    uint16_t eligible = 0U;
+    for (uint8_t id = 0U; id < s->state.worker_count; id++) {
+        if (free_worker(s, id) && on_platform(world, s->state.workers[id].position)) {
+            eligible |= (uint16_t)(1U << id);
+            count++;
+            drunk += s->state.workers[id].drunk_until_ms > s->state.elapsed_ms ? 1U : 0U;
+        }
+    }
+    advance_exposure(&events->next_start_ms, &events->risk_fraction, s->state.elapsed_ms, delta, count, drunk);
+    if (s->state.elapsed_ms < events->next_start_ms)
+        return;
+    if (count != 0U) {
+        uint32_t choice = building_clock_random_bounded(&s->accident_random, count + drunk);
+        for (uint8_t id = 0U; id < s->state.worker_count; id++) {
+            if ((eligible & (uint16_t)(1U << id)) == 0U)
+                continue;
+            const unsigned weight = s->state.workers[id].drunk_until_ms > s->state.elapsed_ms ? 2U : 1U;
+            if (choice < weight) {
+                (void)building_clock_balance_trigger(s, world, id, BUILDING_CLOCK_BALANCE_STUMBLE);
+                break;
+            }
+            choice -= weight;
+        }
+    }
+    events->next_start_ms = s->state.elapsed_ms + (count != 0U ? varied_interval(s, s->incident_policy.balance_interval_ms) : 1000U);
 }
 
 static void automatic_accident(building_clock_simulation_t* s, const building_clock_world_t* world, uint32_t delta) {
@@ -192,7 +386,7 @@ static void automatic_accident(building_clock_simulation_t* s, const building_cl
     uint16_t eligible = 0U;
     unsigned count = 0U, drunk = 0U;
     for (uint8_t id = 0U; id < s->state.worker_count; id++) {
-        if (trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, true)) {
+        if (trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, true, false)) {
             eligible |= (uint16_t)(1U << id);
             count++;
             drunk += s->state.workers[id].drunk_until_ms > s->state.elapsed_ms ? 1U : 0U;
@@ -202,12 +396,7 @@ static void automatic_accident(building_clock_simulation_t* s, const building_cl
      * existing rare-event clock by total exposure, then choose by those same
      * weights: each applicable drunk worker gets twice the sober risk, without
      * adding an unsafe per-frame fall or changing the configured base rate. */
-    if (count != 0U && drunk != 0U && a->next_start_ms > s->state.elapsed_ms) {
-        const uint64_t extra = a->risk_fraction + (uint64_t)delta * drunk * 65536U / count;
-        a->risk_fraction = (uint16_t)(extra % 65536U);
-        const uint64_t credit = extra / 65536U, left = a->next_start_ms - s->state.elapsed_ms;
-        a->next_start_ms -= credit < left ? credit : left;
-    }
+    advance_exposure(&a->next_start_ms, &a->risk_fraction, s->state.elapsed_ms, delta, count, drunk);
     if (s->state.elapsed_ms < a->next_start_ms)
         return;
     if (count != 0U) {
@@ -217,7 +406,7 @@ static void automatic_accident(building_clock_simulation_t* s, const building_cl
                 continue;
             const uint32_t weight = s->state.workers[id].drunk_until_ms > s->state.elapsed_ms ? 2U : 1U;
             if (choice < weight) {
-                (void)trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, false);
+                (void)trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, false, false);
                 return;
             }
             choice -= weight;
@@ -342,6 +531,7 @@ static void enter_replacement(building_clock_simulation_t* s, const building_clo
 }
 
 void building_clock_accidents_step(building_clock_simulation_t* s, const building_clock_world_t* world, uint32_t delta) {
+    automatic_balance(s, world, delta);
     building_clock_accident_t* a = &s->state.accident;
     if (a->phase == BUILDING_CLOCK_ACCIDENT_IDLE) {
         if (s->accident_interval_ms != 0U)

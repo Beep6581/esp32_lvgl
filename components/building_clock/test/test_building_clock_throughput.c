@@ -6,6 +6,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* This executable uses assertions for checked simulation calls in all builds. */
 #ifdef NDEBUG
@@ -13,8 +14,8 @@
 #endif
 
 /* Host-only sampling; no profiling overhead in the firmware simulation. */
-enum { BUILD, SUPPLY, CARRY, TRAVEL, ROPE_TRAVEL, TEND, CLEAR, RECOVERY, WAIT, AMBIENT, ACTIVITY_COUNT };
-static const char* const activities[] = {"build", "supply", "carry", "travel", "rope-travel", "tend", "clear", "recovery", "wait", "ambient"};
+enum { BUILD, SUPPLY, CARRY, TRAVEL, ROPE_TRAVEL, TEND, CLEAR, RECOVERY, WAIT, AMBIENT, BALANCE, ACTIVITY_COUNT };
+static const char* const activities[] = {"build", "supply", "carry", "travel", "rope-travel", "tend", "clear", "recovery", "wait", "ambient", "balance"};
 
 enum { WAIT_NAVIGATION, WAIT_ROPE_LANE, WAIT_TURN, WAIT_KIND_COUNT };
 
@@ -29,6 +30,8 @@ static unsigned wait_kind(const building_clock_worker_t* worker) {
 }
 
 static unsigned activity(const building_clock_worker_t* worker, const building_clock_simulation_t* simulation) {
+    if (worker->balance.duration_ms != 0U)
+        return BALANCE;
     if (worker->state == BUILDING_CLOCK_WORKER_WAIT || worker->state == BUILDING_CLOCK_WORKER_YIELD_OR_TURN) {
         return WAIT;
     }
@@ -64,6 +67,14 @@ static unsigned activity(const building_clock_worker_t* worker, const building_c
 int main(int argc, char** argv) {
     unsigned failures = 0U;
     const unsigned roots = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 8U;
+    bool no_collisions = false, case_times = false;
+    uint64_t trace_seed = 0U;
+    for (int arg = 2; arg < argc; arg++) {
+        no_collisions |= strcmp(argv[arg], "--no-bottle-collisions") == 0;
+        case_times |= strcmp(argv[arg], "--case-times") == 0;
+        if (strcmp(argv[arg], "--trace-seed") == 0 && arg + 1 < argc)
+            trace_seed = strtoull(argv[++arg], NULL, 0);
+    }
     assert(roots > 0U && roots <= 128U);
     static const uint8_t times[][4] = {{14, 37, 14, 38}, {14, 31, 14, 32}, {14, 38, 14, 39}, {14, 59, 15, 0}, {23, 59, 0, 0}};
     for (unsigned mode = 0U; mode < 3U; mode++) {
@@ -89,6 +100,7 @@ int main(int argc, char** argv) {
                 const building_clock_world_selection_result_t selection = building_clock_select_world(&world, seed, BUILDING_CLOCK_GENERATOR_VERSION);
                 assert(selection.status == BUILDING_CLOCK_WORLD_SELECTION_ACCEPTED || selection.status == BUILDING_CLOCK_WORLD_SELECTION_ACCEPTED_FALLBACK);
                 assert(building_clock_simulation_init(&simulation, &world, (uint8_t)crew) == BUILDING_CLOCK_SIMULATION_OK);
+                simulation.incident_policy.bottle_collisions = !no_collisions;
                 simulation.crew_limit = mode == 2U ? BUILDING_CLOCK_MAX_WORKERS : (uint8_t)crew;
                 assert(building_clock_simulation_set_time(&simulation, &world, times[scenario][0], times[scenario][1]) == BUILDING_CLOCK_SIMULATION_OK);
                 assert(building_clock_simulation_set_time(&simulation, &world, times[scenario][2], times[scenario][3]) == BUILDING_CLOCK_SIMULATION_OK);
@@ -96,9 +108,21 @@ int main(int argc, char** argv) {
                 building_clock_rope_phase_t previous[BUILDING_CLOCK_MAX_WORKERS] = {0};
                 uint32_t ms = 0U;
                 while (building_clock_simulation_transition_active(&simulation) && ms < 600000U) {
+                    uint16_t balanced[BUILDING_CLOCK_MAX_WORKERS] = {0};
+                    if (seed == trace_seed && mode == 2U && scenario == 2U)
+                        for (uint8_t w = 0U; w < simulation.state.worker_count; w++)
+                            balanced[w] = simulation.state.workers[w].balance.duration_ms;
                     assert(building_clock_simulation_step(&simulation, &world, 50U).status == BUILDING_CLOCK_SIMULATION_OK);
                     ms += 50U;
-                    if (argc > 2 && root == 0U && scenario == 0U && crew == 6U && ms % 5000U == 0U) {
+                    if (seed == trace_seed && mode == 2U && scenario == 2U)
+                        for (uint8_t w = 0U; w < simulation.state.worker_count; w++) {
+                            const building_clock_worker_t* worker = &simulation.state.workers[w];
+                            if (balanced[w] != worker->balance.duration_ms)
+                                fprintf(stderr, "Reaction t=%u worker=%u duration=%u job=%u kind=%u state=%u rope=%u load=%u at=%d,%d\n", ms, w, worker->balance.duration_ms, worker->current_job_id,
+                                        worker->current_job_id < BUILDING_CLOCK_MAX_JOBS ? simulation.state.jobs[worker->current_job_id].kind : 0U, worker->state, worker->rope.phase,
+                                        worker->carried_load_id, worker->position.x, worker->position.y);
+                        }
+                    if (argc > 2 && strcmp(argv[2], "--trace") == 0 && root == 0U && scenario == 0U && crew == 6U && ms % 5000U == 0U) {
                         fprintf(stderr, "t=%u phase=%u", ms, simulation.state.digits[3].lifecycle);
                         for (uint8_t w = 0U; w < simulation.state.worker_count; w++) {
                             const building_clock_worker_t* worker = &simulation.state.workers[w];
@@ -119,7 +143,7 @@ int main(int argc, char** argv) {
                         if (kind == WAIT) {
                             waits[wait_kind(worker)]++;
                         }
-                        productive += kind != AMBIENT && kind != WAIT && kind != TEND ? 1U : 0U;
+                        productive += kind != AMBIENT && kind != WAIT && kind != TEND && kind != BALANCE ? 1U : 0U;
                         builders += worker->rope.phase == BUILDING_CLOCK_ROPE_WORK && kind == BUILD ? 1U : 0U;
                         climbs += worker->rope.phase == BUILDING_CLOCK_ROPE_ASCEND && previous[w] != worker->rope.phase ? 1U : 0U;
                         previous[w] = worker->rope.phase;
@@ -156,6 +180,10 @@ int main(int argc, char** argv) {
                 under_minute += ms <= 60000U ? 1U : 0U;
                 total_ms += ms;
                 durations[root] = ms;
+                if (case_times || simulation.state.balance_events.started != 0U || simulation.state.balance_events.bottle_hits != 0U)
+                    fprintf(stderr, "Incidents seed=%016" PRIx64 " crew=%u mode=%u scenario=%u completion=%u balance=%u hits=%u heads=%u falls=%u recovered=%u\n", seed, crew, mode, scenario, ms,
+                            simulation.state.balance_events.started, simulation.state.balance_events.bottle_hits, simulation.state.balance_events.head_hits, simulation.state.balance_events.falls,
+                            simulation.state.balance_events.recovered);
                 pairs += simulation.metrics.paired_deliveries;
                 chains += simulation.metrics.chained_rope_sections;
                 relief += simulation.metrics.relief_workers_entered;

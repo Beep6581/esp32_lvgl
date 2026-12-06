@@ -14,6 +14,18 @@ extern "C" {
 #define BUILDING_CLOCK_COLON_ENVELOPE_WIDTH 36
 #define BUILDING_CLOCK_MAX_VISIBLE_BRICKS_PER_SECTION 24
 
+typedef struct {
+    uint16_t elapsed_ms;
+    building_clock_point_t position;
+    bool hit;
+    uint8_t platform_id;
+} building_clock_bottle_landing_t;
+
+building_clock_point_t building_clock_bottle_position(building_clock_point_t origin, int direction, uint32_t elapsed_ms);
+building_clock_bottle_landing_t building_clock_bottle_landing(const building_clock_world_t* world, building_clock_point_t origin, int direction);
+/* Shared broad-platform spacing: contacts and snapshots use the same anchor. */
+building_clock_point_t building_clock_worker_presentation_position(const building_clock_world_t* world, const building_clock_simulation_state_t* state, uint8_t worker_id);
+
 building_clock_rect_t building_clock_section_bounds(building_clock_rect_t envelope, building_clock_section_kind_t kind);
 building_clock_point_t building_clock_rect_center(building_clock_rect_t rect);
 uint8_t building_clock_section_visible_bricks(building_clock_rect_t envelope, uint8_t numeral, building_clock_section_kind_t kind,

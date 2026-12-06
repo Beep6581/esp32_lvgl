@@ -20,6 +20,13 @@ bool building_clock_accidents_set_interval(building_clock_simulation_t* simulati
 /* Refuses busy workers, unsafe columns and active transitions; never kills an
  * equipment operator or abandons construction cargo. False leaves state intact. */
 bool building_clock_accidents_trigger(building_clock_simulation_t* simulation, const building_clock_world_t* world, building_clock_afterlife_t fate);
+/* Policy changes reschedule spontaneous balance opportunities. Explicit balance
+ * triggers and physical bottle hits remain independent of that interval. */
+bool building_clock_incidents_set_policy(building_clock_simulation_t* simulation, const building_clock_incident_policy_t* policy);
+bool building_clock_balance_trigger(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id, building_clock_balance_cause_t cause);
+void building_clock_balance_step(building_clock_simulation_t* simulation, const building_clock_world_t* world);
+void building_clock_bottles_step(building_clock_simulation_t* simulation, const building_clock_world_t* world, const building_clock_point_t previous_positions[BUILDING_CLOCK_MAX_WORKERS],
+                                 uint16_t previous_present_mask, uint32_t elapsed_ms);
 void building_clock_accidents_step(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint32_t elapsed_ms);
 /* Pure integer presentation geometry in world units; no renderer state. */
 building_clock_point_t building_clock_accident_fall_position(const building_clock_accident_t* accident, uint32_t elapsed_ms);

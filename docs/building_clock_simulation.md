@@ -34,17 +34,19 @@ Requirements expressed as future goals are not claims of implemented behavior.
   one-third normal walking speed, and doubles applicable safe automatic-accident
   exposure without relaxing construction/evacuation exclusions. Ladder/rope
   speeds and action durations remain unchanged. Recoverable balance loss and
-  bottle-to-worker collisions are not implemented.
+  simulation-owned bottle contacts are implemented; see the incident policy below.
   See the visual report for hardware results, memory costs and limitations.
 - Stable-site behavior now belongs to the simulation, not viewer-fed jobs:
   shared maintenance kits, actual dust patches, girder servicing, beam checks,
   brief paired drawing reviews and tea stops. These bounded platform excursions
   yield to recovery, construction and hazards without teleporting workers/tools.
-- The last full 32-root single-digit benchmark achieved 87/96 (90.6%)
-  fully stable within 60 seconds with six plus relief (fixed nine: 92/96).
-  The 32-root benchmark was rerun after planning optimization and retains those
-  results. Automatic accidents cannot begin during construction. Earlier 89/96
-  and 93/96 figures are historical.
+- The accepted one-third drunken-walking-speed baseline scores 86/96 (89.6%)
+  single-digit rebuilds stable within 60 seconds with six plus relief. Adding
+  bottle reactions scores 85/96 (88.5%); one 59.55-second case becomes 61.60
+  seconds when its loaded section installer pauses after a hit. The existing
+  90% extended-test assertion is retained and fails on both runs. Earlier
+  87/96, 89/96 and 93/96 figures are historical. Automatic fatal accidents
+  cannot begin during construction; physical hits can pause work safely.
   This is not a guarantee for arbitrary worlds or multi-digit changes.
 - Functional equipment: self-managed rope clamps/harnesses, optional idle
   winching, installed temporary access and worker-operated rubble trolleys.
@@ -166,6 +168,41 @@ postpone a start by one second. `building_clock_accidents_trigger()` requests a
 safe incident immediately, with automatic, heaven or hell fate, and returns
 false without mutation when none is possible. Stream ID 5 derives from the
 accepted world's root seed. These APIs remain independent of SDL/LVGL/RTC.
+
+### Recoverable balance and bottle contacts
+
+`building_clock_incidents_set_policy()` configures a site-wide spontaneous
+balance opportunity every 120 seconds, varied +/-20%, a 2000-3000 ms recovery,
+a ten-unit edge distance, and conditional fall probabilities of 120/1000 for
+a stumble and 650/1000 for a bottle hit. Zero interval disables spontaneous
+starts; bottle contacts have their own enable flag. Explicit test triggers
+remain available. Starts select unladen free workers on real platforms during
+quiet periods, not construction or minute-ahead preparation.
+
+A balance record temporarily pauses the existing action/route, retaining its
+job, cargo and reservations. It does not create another worker state machine.
+Hazards/evacuation and advance preparation interrupt the reaction. Bottle hits
+may pause a busy worker, but fatal falls still require all existing accident
+safety conditions: no owned work/cargo/equipment, no critical construction,
+and a genuine near-edge fall column with a safe lower impact surface. A worker
+gripping a ladder/rope struggles in place and retains the grip. If conditions
+become unsafe before a pending fall, recovery wins. Failed recoveries reuse
+the existing gravity, splash, afterlife and physical replacement sequence.
+
+The simulation samples the shared ballistic bottle trajectory at bounded 5 ms
+intervals within each 50 ms quantum, interpolating the same broad-platform
+worker anchors used for drawing. Small head/body rectangles identify the first
+contact before the first actual platform landing. The source cannot hit itself.
+The release record latches victim slot/incarnation, head/body kind, impact age
+and position once; drawing stops that bottle and shows its impact/fragments.
+These are coarse anatomical contacts, not sprite-pixel collision masks. No
+per-particle state, allocation or general physics system is introduced.
+
+Drunkenness doubles spontaneous exposure/selection, not its conditional fall
+chance as well. A physical hit has no random initiation, so only its conditional
+fall chance doubles, capped at 950/1000 to preserve possible recovery. Legacy
+direct fatal accidents retain their existing separate exposure rule. Head and
+body hits are distinct records; retaliation is not implemented.
 
 Version 6 removes generated standalone vertical support girders and their
 drawing code. Platforms/girders are horizontal; yellow ladders provide vertical

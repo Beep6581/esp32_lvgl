@@ -119,6 +119,14 @@ typedef struct {
 } building_clock_simulation_metrics_t;
 
 typedef struct {
+    uint32_t balance_interval_ms; /* Mean quiet-site opportunity interval, +/-20%; zero disables spontaneous starts. */
+    uint16_t recovery_min_ms, recovery_max_ms;
+    uint16_t edge_distance;
+    uint16_t edge_fall_per_mille, bottle_edge_fall_per_mille;
+    bool bottle_collisions;
+} building_clock_incident_policy_t;
+
+typedef struct {
     building_clock_simulation_state_t state;
     building_clock_navigation_runtime_t navigation;
     building_clock_random_t worker_random;
@@ -133,6 +141,7 @@ typedef struct {
     bool crane_enabled;
     bool animals_enabled;          /* Automatic starts only; never changes worker resources. */
     uint32_t accident_interval_ms; /* Mean interval, +/-20%; zero disables automatic starts. */
+    building_clock_incident_policy_t incident_policy;
     uint64_t next_crew_entry_ms;
     uint64_t next_recovery_dispatch_ms;
 } building_clock_simulation_t;

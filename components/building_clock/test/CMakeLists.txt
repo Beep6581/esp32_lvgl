@@ -309,6 +309,12 @@ target_compile_features(building_clock_accident_tests PRIVATE c_std_11)
 target_compile_options(building_clock_accident_tests PRIVATE -Wall -Wextra -Werror)
 add_test(NAME building_clock_accident_tests COMMAND building_clock_accident_tests)
 
+add_executable(building_clock_balance_tests "test_building_clock_balance.c" ${ACCIDENT_TEST_SOURCES})
+target_include_directories(building_clock_balance_tests PRIVATE "../include")
+target_compile_features(building_clock_balance_tests PRIVATE c_std_11)
+target_compile_options(building_clock_balance_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME building_clock_balance_tests COMMAND building_clock_balance_tests)
+
 add_executable(building_clock_continuous_tests "test_building_clock_continuous.c" ${ACCIDENT_TEST_SOURCES})
 target_include_directories(building_clock_continuous_tests PRIVATE "../include")
 target_compile_features(building_clock_continuous_tests PRIVATE c_std_11)
@@ -324,6 +330,7 @@ add_test(NAME building_clock_clock_tests COMMAND building_clock_clock_tests)
 add_executable(building_clock_collapse_benchmark EXCLUDE_FROM_ALL
     "benchmark_building_clock_collapse.c"
     "../building_clock_geometry.c"
+    "../building_clock_runtime_navigation.c"
 )
 target_include_directories(building_clock_collapse_benchmark PRIVATE "../include")
 target_compile_features(building_clock_collapse_benchmark PRIVATE c_std_11)

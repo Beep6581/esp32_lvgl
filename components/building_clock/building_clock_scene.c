@@ -1,4 +1,5 @@
 #include "building_clock_scene.h"
+#include "building_clock_geometry.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -42,6 +43,13 @@ static bool state_counts_are_valid(const building_clock_world_t* world, const bu
     }
     for (uint8_t worker = 0U; worker < state->worker_count; worker++) {
         const building_clock_worker_t* w = &state->workers[worker];
+        if (w->balance.duration_ms > 3000U || (w->balance.duration_ms != 0U && (w->balance.duration_ms < 2000U || w->balance.cause == BUILDING_CLOCK_BALANCE_NONE ||
+                                                                                w->balance.cause > BUILDING_CLOCK_BALANCE_BOTTLE_HEAD || w->balance.started_ms > state->elapsed_ms)))
+            return false;
+        const building_clock_bottle_throw_t* bottle = &state->bottle_throws[worker];
+        if (bottle->hit_kind != BUILDING_CLOCK_BALANCE_NONE && (bottle->hit_kind < BUILDING_CLOCK_BALANCE_BOTTLE_BODY || bottle->hit_kind > BUILDING_CLOCK_BALANCE_BOTTLE_HEAD ||
+                                                                bottle->hit_worker_id >= state->worker_count || bottle->hit_age_ms > BUILDING_CLOCK_BOTTLE_FLIGHT_MS))
+            return false;
         if (w->presence > BUILDING_CLOCK_WORKER_ENTERING ||
             (w->presence != BUILDING_CLOCK_WORKER_PRESENT && (w->current_job_id != BUILDING_CLOCK_INVALID_ID || w->carried_load_id != BUILDING_CLOCK_INVALID_ID ||
                                                               w->carried_debris_id != BUILDING_CLOCK_INVALID_ID || w->reserved_edge_id != BUILDING_CLOCK_INVALID_EDGE_ID)))
@@ -63,50 +71,9 @@ static bool state_counts_are_valid(const building_clock_world_t* world, const bu
     return true;
 }
 
-static bool worker_can_use_presentation_spacing(const building_clock_world_t* world, const building_clock_worker_t* worker) {
-    if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->state == BUILDING_CLOCK_WORKER_CLIMB || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE ||
-        worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_NONE) {
-        return false;
-    }
-    if (worker->reserved_edge_id < world->navigation.edge_count) {
-        const building_clock_nav_edge_t* edge = &world->navigation.edges[worker->reserved_edge_id];
-        return edge->kind == BUILDING_CLOCK_NAV_EDGE_WALK && edge->capacity > 1U;
-    }
-    return worker->current_node_id < world->navigation.node_count && building_clock_navigation_node_capacity(world, worker->current_node_id) > 1U;
-}
-
 static void set_worker_presentation_positions(building_clock_scene_snapshot_t* snapshot) {
-    const building_clock_world_t* world = snapshot->world;
-    for (uint8_t worker_id = 0U; worker_id < snapshot->state.worker_count; worker_id++) {
-        const building_clock_worker_t* worker = &snapshot->state.workers[worker_id];
-        building_clock_point_t* position = &snapshot->worker_presentation_positions[worker_id];
-        *position = worker->position;
-        position->y = (int16_t)(position->y + worker->passing_side * 3);
-        if (!worker_can_use_presentation_spacing(world, worker)) {
-            continue;
-        }
-
-        uint8_t group_count = 0U;
-        uint8_t rank = 0U;
-        for (uint8_t other_id = 0U; other_id < snapshot->state.worker_count; other_id++) {
-            const building_clock_worker_t* other = &snapshot->state.workers[other_id];
-            if (other->position.x == worker->position.x && other->position.y == worker->position.y && worker_can_use_presentation_spacing(world, other)) {
-                if (other_id < worker_id) {
-                    rank++;
-                }
-                group_count++;
-            }
-        }
-        if (group_count > 1U) {
-            const int16_t offset = (int16_t)(((int16_t)(2U * rank) - (int16_t)group_count + 1) * 3);
-            position->x = (int16_t)(position->x + offset);
-            if (position->x < 4) {
-                position->x = 4;
-            } else if (position->x >= BUILDING_CLOCK_WORLD_WIDTH - 4) {
-                position->x = BUILDING_CLOCK_WORLD_WIDTH - 5;
-            }
-        }
-    }
+    for (uint8_t id = 0U; id < snapshot->state.worker_count; id++)
+        snapshot->worker_presentation_positions[id] = building_clock_worker_presentation_position(snapshot->world, &snapshot->state, id);
 }
 
 building_clock_scene_status_t building_clock_scene_capture(const building_clock_world_t* world, const building_clock_simulation_t* simulation, building_clock_scene_snapshot_t* snapshot) {

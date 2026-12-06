@@ -540,6 +540,21 @@ typedef struct {
     bool enabled;
 } building_clock_upkeep_station_t;
 
+typedef enum {
+    BUILDING_CLOCK_BALANCE_NONE = 0,
+    BUILDING_CLOCK_BALANCE_STUMBLE,
+    BUILDING_CLOCK_BALANCE_BOTTLE_BODY,
+    BUILDING_CLOCK_BALANCE_BOTTLE_HEAD,
+} building_clock_balance_cause_t;
+
+typedef struct {
+    uint64_t started_ms;
+    uint16_t duration_ms; /* Zero when inactive. The interrupted action remains owned. */
+    uint8_t cause;
+    int8_t direction;
+    bool fall_pending;
+} building_clock_balance_t;
+
 typedef struct {
     building_clock_worker_role_t preferred_role;
     uint16_t capabilities;
@@ -570,11 +585,12 @@ typedef struct {
     uint8_t action_phase;
     uint32_t state_elapsed_ms;
     uint32_t behavior_timer_ms;
-    /* Absolute simulation time: a short after-effect, not a movement penalty. */
+    /* Absolute simulation time: wobbling and one-third walking speed until then. */
     uint64_t drunk_until_ms;
     bool throw_forward;
     uint8_t bottle_break_count;
     bool skip_bottle_break;
+    building_clock_balance_t balance;
     building_clock_rope_t rope;
     /* A local break, material handoff or trolley task on the current broad
      * platform. Return physically to the graph anchor before routing again. */
@@ -921,7 +937,18 @@ typedef struct {
     uint64_t elapsed_ms;
     building_clock_point_t origin;
     int8_t direction; /* Travels opposite this sign: captured at release, unaffected by later turns. */
+    uint8_t hit_kind; /* NONE or BOTTLE_BODY/HEAD from building_clock_balance_cause_t. */
+    uint8_t hit_worker_id;
+    uint8_t hit_incarnation; /* The victim, not a future replacement in the same slot. */
+    uint16_t hit_age_ms;
+    building_clock_point_t hit_position;
 } building_clock_bottle_throw_t;
+
+typedef struct {
+    uint64_t next_start_ms;
+    uint32_t started, recovered, interrupted, falls, bottle_hits, head_hits;
+    uint16_t risk_fraction;
+} building_clock_balance_events_t;
 
 typedef enum {
     BUILDING_CLOCK_ANIMALS_DORMANT = 0,
@@ -1065,6 +1092,7 @@ typedef struct {
     uint8_t worker_count;
     building_clock_worker_t workers[BUILDING_CLOCK_MAX_WORKERS];
     building_clock_bottle_throw_t bottle_throws[BUILDING_CLOCK_MAX_WORKERS];
+    building_clock_balance_events_t balance_events;
     building_clock_animal_story_t animals;
     building_clock_accident_t accident;
     /* Slots mirror platform IDs; disabled slots do not own equipment. */

@@ -1,6 +1,71 @@
 #include "building_clock_geometry.h"
 
+#include "building_clock_runtime_navigation.h"
+#include "building_clock_simulation.h"
 #include <stddef.h>
+
+building_clock_point_t building_clock_bottle_position(building_clock_point_t origin, int direction, uint32_t elapsed_ms) {
+    _Static_assert(BUILDING_CLOCK_BOTTLE_FLIGHT_MS <= 2000U, "Recheck signed gravity arithmetic if extending the flight");
+    const int t = (int)(elapsed_ms < BUILDING_CLOCK_BOTTLE_FLIGHT_MS ? elapsed_ms : BUILDING_CLOCK_BOTTLE_FLIGHT_MS);
+    return (building_clock_point_t){(int16_t)(origin.x - direction * (10 + t * 40 / 1000)), (int16_t)(origin.y - 17 + (t * t * 300 - t * 90000) / 1000000)};
+}
+
+building_clock_bottle_landing_t building_clock_bottle_landing(const building_clock_world_t* world, building_clock_point_t origin, int direction) {
+    building_clock_bottle_landing_t landing = {.elapsed_ms = BUILDING_CLOCK_BOTTLE_FLIGHT_MS};
+    for (uint8_t id = 0U; id < world->platform_count; id++) {
+        const building_clock_platform_t* platform = &world->platforms[id];
+        if (platform->surface_y < building_clock_bottle_position(origin, direction, 150U).y + 3 || platform->surface_y > building_clock_bottle_position(origin, direction, landing.elapsed_ms).y + 3)
+            continue;
+        uint32_t low = 150U, high = landing.elapsed_ms;
+        while (low < high) {
+            const uint32_t middle = (low + high) / 2U;
+            if (building_clock_bottle_position(origin, direction, middle).y + 3 < platform->surface_y)
+                low = middle + 1U;
+            else
+                high = middle;
+        }
+        const building_clock_point_t point = building_clock_bottle_position(origin, direction, low);
+        if (point.x >= platform->x_start - 1 && point.x <= platform->x_end + 1)
+            landing = (building_clock_bottle_landing_t){.elapsed_ms = (uint16_t)low, .position = {point.x, (int16_t)(platform->surface_y - 3)}, .hit = true, .platform_id = id};
+    }
+    return landing;
+}
+
+static bool worker_can_use_spacing(const building_clock_world_t* world, const building_clock_worker_t* worker) {
+    if (worker->presence != BUILDING_CLOCK_WORKER_PRESENT || worker->state == BUILDING_CLOCK_WORKER_CLIMB || worker->rope.phase != BUILDING_CLOCK_ROPE_NONE ||
+        worker->platform_activity_phase != BUILDING_CLOCK_PLATFORM_NONE)
+        return false;
+    if (worker->reserved_edge_id < world->navigation.edge_count) {
+        const building_clock_nav_edge_t* edge = &world->navigation.edges[worker->reserved_edge_id];
+        return edge->kind == BUILDING_CLOCK_NAV_EDGE_WALK && edge->capacity > 1U;
+    }
+    return worker->current_node_id < world->navigation.node_count && building_clock_navigation_node_capacity(world, worker->current_node_id) > 1U;
+}
+
+building_clock_point_t building_clock_worker_presentation_position(const building_clock_world_t* world, const building_clock_simulation_state_t* state, uint8_t worker_id) {
+    const building_clock_worker_t* worker = &state->workers[worker_id];
+    building_clock_point_t position = worker->position;
+    position.y = (int16_t)(position.y + worker->passing_side * 3);
+    if (!worker_can_use_spacing(world, worker))
+        return position;
+    uint8_t count = 0U, rank = 0U;
+    for (uint8_t other = 0U; other < state->worker_count; other++) {
+        const building_clock_worker_t* colleague = &state->workers[other];
+        if (colleague->position.x == worker->position.x && colleague->position.y == worker->position.y && worker_can_use_spacing(world, colleague)) {
+            count++;
+            if (other < worker_id)
+                rank++;
+        }
+    }
+    if (count > 1U) {
+        position.x = (int16_t)(position.x + ((int)(2U * rank) - count + 1) * 3);
+        if (position.x < 4)
+            position.x = 4;
+        else if (position.x >= BUILDING_CLOCK_WORLD_WIDTH - 4)
+            position.x = BUILDING_CLOCK_WORLD_WIDTH - 5;
+    }
+    return position;
+}
 
 #define SECTION_THICKNESS 14
 #define SECTION_BEAM_INSET 4

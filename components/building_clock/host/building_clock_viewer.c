@@ -56,6 +56,8 @@ typedef struct {
     uint32_t speed;
     bool manual_crane;
     bool force_animals;
+    bool bottle_test;
+    bool balance_test;
     bool no_animals;
     bool no_accidents;
     bool live_clock;
@@ -162,6 +164,53 @@ static bool start_accident_fixture(viewer_t* viewer) {
     return false;
 }
 
+/* A dedicated visual fixture begins at a real release, beside a colleague on
+ * the same generated platform. Only initial setup changes positions. All hit
+ * timing, balance and recovery afterwards come from the normal simulation. */
+static bool start_bottle_fixture(viewer_t* viewer) {
+    building_clock_simulation_t* s = &viewer->simulation;
+    building_clock_worker_t* source = &s->state.workers[5];
+    for (uint8_t id = 0U; id < viewer->world.platform_count; id++) {
+        const building_clock_platform_t* platform = &viewer->world.platforms[id];
+        if (source->position.y != platform->surface_y || source->position.x < platform->x_start || source->position.x > platform->x_end)
+            continue;
+        const int direction = source->position.x - 30 >= platform->x_start + 8 ? 1 : -1;
+        const int x = source->position.x - direction * 30;
+        if (x < platform->x_start + 8 || x > platform->x_end - 8)
+            continue;
+        uint8_t node = BUILDING_CLOCK_INVALID_ID;
+        for (uint8_t n = 0U; n < viewer->world.navigation.node_count; n++) {
+            const building_clock_point_t p = viewer->world.navigation.nodes[n].position;
+            if (p.y == platform->surface_y && p.x >= platform->x_start && p.x <= platform->x_end && building_clock_navigation_node_capacity(&viewer->world, n) >= BUILDING_CLOCK_MAX_WORKERS) {
+                node = n;
+                break;
+            }
+        }
+        if (node == BUILDING_CLOCK_INVALID_ID)
+            continue;
+        building_clock_worker_t* target = &s->state.workers[0];
+        building_clock_navigation_release_owner(&s->navigation, 0U);
+        (void)building_clock_navigation_reserve_node(&viewer->world, &s->navigation, node, 0U);
+        target->current_node_id = node;
+        target->position = (building_clock_point_t){(int16_t)x, platform->surface_y};
+        target->state = BUILDING_CLOCK_WORKER_INSPECT;
+        target->site_activity = BUILDING_CLOCK_UPKEEP_SURVEY;
+        target->site_phase = BUILDING_CLOCK_UPKEEP_WORK;
+        target->site_station_id = id;
+        target->site_partner_id = BUILDING_CLOCK_INVALID_ID;
+        target->platform_activity_position = target->position;
+        target->platform_activity_phase = BUILDING_CLOCK_PLATFORM_UPKEEP;
+        source->state = BUILDING_CLOCK_WORKER_DRINK;
+        source->behavior_timer_ms = 1000U + (BUILDING_CLOCK_BOTTLE_RELEASE_MS * 3U + 3U) / 4U;
+        source->facing = direction > 0 ? BUILDING_CLOCK_FACING_LEFT : BUILDING_CLOCK_FACING_RIGHT;
+        source->throw_forward = true;
+        s->state.bottle_throws[5] = (building_clock_bottle_throw_t){.elapsed_ms = 0U, .origin = source->position, .direction = (int8_t)direction};
+        printf("Bottle test starts at release: worker 5 -> worker 0, real platform %u at y=%d\n", id, platform->surface_y);
+        return true;
+    }
+    return false;
+}
+
 static bool host_offset(time_t utc, int32_t* offset) {
     const struct tm* local = localtime(&utc);
     if (local == NULL)
@@ -248,6 +297,12 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
         fprintf(stderr, "No safe accident fixture in this world\n");
         return false;
     }
+    if (viewer->bottle_test && !start_bottle_fixture(viewer)) {
+        fprintf(stderr, "No suitable generated platform for the bottle fixture\n");
+        return false;
+    }
+    if (viewer->balance_test && !building_clock_balance_trigger(&viewer->simulation, &viewer->world, 5U, BUILDING_CLOCK_BALANCE_STUMBLE))
+        return false;
     printf("World seed=%016" PRIx64 " version=%" PRIu32 " attempt=%u topology=%s nodes=%u edges=%u%s\n", viewer->world.replay.root_seed, viewer->world.replay.generator_version,
            viewer->world.replay.generation_attempt, topology_name(viewer->world.topology_family), viewer->world.navigation.node_count, viewer->world.navigation.edge_count,
            viewer->selection.fallback_used ? " fallback" : "");
@@ -278,6 +333,7 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
         }
         const uint8_t accident_phase = viewer->simulation.state.accident.phase;
         const uint32_t replacements = viewer->simulation.state.accident.replacements;
+        const building_clock_balance_events_t incidents = viewer->simulation.state.balance_events;
         const building_clock_simulation_step_result_t result = viewer->scenario == SCENARIO_UNFINISHED ? building_clock_clock_step(&viewer->clock, &viewer->simulation, &viewer->world, delta)
                                                                                                        : building_clock_simulation_step(&viewer->simulation, &viewer->world, delta);
         if (viewer->scenario == SCENARIO_ACCIDENT && (accident_phase != viewer->simulation.state.accident.phase || replacements != viewer->simulation.state.accident.replacements)) {
@@ -285,6 +341,14 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
             printf("Accident: ms=%u phase=%u worker=%u at=%d,%d impact=%d,%d impact-ms=%u fall-ms=%u fate=%s replacements=%u\n", a->elapsed_ms, a->phase, a->worker_id,
                    viewer->simulation.state.workers[a->worker_id].position.x, viewer->simulation.state.workers[a->worker_id].position.y, a->impact.x, a->impact.y, a->impact_ms, a->fall_ms,
                    a->heaven ? "heaven" : "hell", a->replacements);
+        }
+        if ((viewer->bottle_test || viewer->balance_test) &&
+            (incidents.started != viewer->simulation.state.balance_events.started || incidents.recovered != viewer->simulation.state.balance_events.recovered ||
+             incidents.interrupted != viewer->simulation.state.balance_events.interrupted || incidents.falls != viewer->simulation.state.balance_events.falls ||
+             incidents.bottle_hits != viewer->simulation.state.balance_events.bottle_hits)) {
+            const building_clock_balance_events_t* e = &viewer->simulation.state.balance_events;
+            printf("Balance: t=%" PRIu64 " started=%u recovered=%u interrupted=%u falls=%u hits=%u heads=%u\n", viewer->simulation.state.elapsed_ms, e->started, e->recovered, e->interrupted, e->falls,
+                   e->bottle_hits, e->head_hits);
         }
         if (result.processed_ms == 0U) {
             break;
@@ -386,7 +450,9 @@ static void print_help(const char* program) {
     puts("  --scenario NAME            stable, single (default), rollover, midnight, continuous, animals, accident");
     puts("                             unfinished is an alias for continuous (keyboard 4)");
     puts("  --afterlife NAME           auto (default), heaven or hell for accident tests");
-    puts("  --no-accidents             Disable automatic accidents (test trigger still works)");
+    puts("  --no-accidents             Disable automatic fatal accidents (balance/hits and test trigger remain enabled)");
+    puts("  --balance-test             Trigger worker 5 balance loss immediately (use --scenario stable)");
+    puts("  --bottle-test              Initial real-platform bottle release beside a colleague; normal physics handles the hit");
     puts("  --no-crane                 Disable new crane dispatch for manual-only comparison");
     puts("  --live-clock               Continuous mode using host UTC and local calendar/timezone (not deterministic)");
     puts("  --clock-start DATE          Continuous demo start, e.g. 2026-12-31T23:59:35 (UTC)");
@@ -745,6 +811,10 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "Unknown scenario '%s'; use --help\n", argv[argument]);
                 return 2;
             }
+        } else if (strcmp(argv[argument], "--balance-test") == 0) {
+            viewer.balance_test = true;
+        } else if (strcmp(argv[argument], "--bottle-test") == 0) {
+            viewer.bottle_test = true;
         } else if (strcmp(argv[argument], "--no-crane") == 0) {
             viewer.manual_crane = true;
         } else if (strcmp(argv[argument], "--live-clock") == 0) {
