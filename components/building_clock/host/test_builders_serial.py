@@ -49,6 +49,19 @@ site: ms=90000 clock=00:01:05 current=23:59 target=00:01 phases=7/7/7/2
         self.assertEqual(self.summary("")["render_windows"], 0)
         self.assertEqual(len(self.summary("Guru Meditation Error: stack failure")["fatal_lines"]), 1)
 
+    def test_incremental_pacing_and_skipped_duplicates(self):
+        result = self.summary("""
+builders: damage: commands-max=2029 tiles(mean/max)=12/94 copied-mean=2 fallbacks=0 unchanged=3
+builders: pacing: intervals=151 us(min/mean/max)=28000/33000/45000 bins(<20/25/30/40/60/>=60ms)=0/0/1/149/1/0
+builders: dirty RGB565: submit=30.2 FPS unique=151 frames/5000ms render=6500/18000us capture+lock=500/6000us wait=50/2000us late=1
+""")
+        self.assertEqual(result["fps_range"], [30.2, 30.2])
+        self.assertEqual(result["commands_max"], 2029)
+        self.assertEqual(result["full_redraw_fallbacks"], 0)
+        self.assertEqual(result["unchanged_frames_skipped"], 3)
+        self.assertEqual(result["submission_interval_max_ms"], 45)
+        self.assertEqual(sum(result["submission_interval_bins"].values()), 151)
+
 
 if __name__ == "__main__":
     unittest.main()

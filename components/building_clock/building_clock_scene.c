@@ -132,6 +132,105 @@ building_clock_scene_status_t building_clock_scene_capture(const building_clock_
     return BUILDING_CLOCK_SCENE_OK;
 }
 
+static uint32_t interpolate_clock(uint32_t from, uint32_t to, uint32_t offset) {
+    return (uint32_t)((int64_t)from + ((int64_t)to - from) * offset / BUILDING_CLOCK_SIMULATION_QUANTUM_MS);
+}
+
+static building_clock_point_t interpolate_point(building_clock_point_t from, building_clock_point_t to, uint32_t offset) {
+    return (building_clock_point_t){
+        (int16_t)(from.x + ((int32_t)to.x - from.x) * (int32_t)offset / (int32_t)BUILDING_CLOCK_SIMULATION_QUANTUM_MS),
+        (int16_t)(from.y + ((int32_t)to.y - from.y) * (int32_t)offset / (int32_t)BUILDING_CLOCK_SIMULATION_QUANTUM_MS),
+    };
+}
+
+static void interpolate_animal(const building_clock_animal_t* from, const building_clock_animal_t* to, uint32_t offset, building_clock_animal_t* out) {
+    if (from->visible != to->visible || from->pose != to->pose)
+        return;
+    out->position = interpolate_point(from->position, to->position, offset);
+    out->pose_elapsed_ms = (uint16_t)interpolate_clock(from->pose_elapsed_ms, to->pose_elapsed_ms, offset);
+    if (from->jump_duration_ms == to->jump_duration_ms && from->jump_elapsed_ms != 0U && to->jump_elapsed_ms != 0U)
+        out->jump_elapsed_ms = (uint16_t)interpolate_clock(from->jump_elapsed_ms, to->jump_elapsed_ms, offset);
+}
+
+void building_clock_scene_interpolate(const building_clock_scene_snapshot_t* previous, const building_clock_scene_snapshot_t* current, uint64_t elapsed_ms, building_clock_scene_snapshot_t* output) {
+    if (previous == NULL || current == NULL || output == NULL || output == previous || output == current)
+        return;
+    const uint64_t start = previous->state.elapsed_ms;
+    const uint64_t end = current->state.elapsed_ms;
+    if (previous->world == NULL || previous->world != current->world || end <= start || end - start != BUILDING_CLOCK_SIMULATION_QUANTUM_MS || elapsed_ms >= end) {
+        *output = *current;
+        return;
+    }
+    *output = *previous;
+    if (elapsed_ms <= start)
+        return;
+    const uint32_t offset = (uint32_t)(elapsed_ms - start);
+    building_clock_simulation_state_t* out = &output->state;
+    const building_clock_simulation_state_t* from = &previous->state;
+    const building_clock_simulation_state_t* to = &current->state;
+    out->elapsed_ms = elapsed_ms;
+    for (uint8_t id = 0; id < from->worker_count && id < to->worker_count; id++) {
+        const building_clock_worker_t* a = &from->workers[id];
+        const building_clock_worker_t* b = &to->workers[id];
+        building_clock_worker_t* worker = &out->workers[id];
+        if (a->presence != b->presence || a->incarnation != b->incarnation)
+            continue;
+        worker->position = interpolate_point(a->position, b->position, offset);
+        if (a->rope.phase == b->rope.phase && a->rope.platform_id == b->rope.platform_id)
+            worker->rope.anchor = interpolate_point(a->rope.anchor, b->rope.anchor, offset);
+        output->worker_presentation_positions[id] = interpolate_point(previous->worker_presentation_positions[id], current->worker_presentation_positions[id], offset);
+        if (a->state == b->state && a->current_job_id == b->current_job_id && a->reserved_edge_id == b->reserved_edge_id) {
+            worker->state_elapsed_ms = interpolate_clock(a->state_elapsed_ms, b->state_elapsed_ms, offset);
+            worker->edge_progress_per_mille = (uint16_t)interpolate_clock(a->edge_progress_per_mille, b->edge_progress_per_mille, offset);
+        }
+        if (a->site_activity == b->site_activity && a->site_phase == b->site_phase)
+            worker->site_elapsed_ms = (uint16_t)interpolate_clock(a->site_elapsed_ms, b->site_elapsed_ms, offset);
+        if (a->platform_activity_phase == b->platform_activity_phase)
+            worker->behavior_timer_ms = interpolate_clock(a->behavior_timer_ms, b->behavior_timer_ms, offset);
+    }
+    for (uint8_t id = 0; id < BUILDING_CLOCK_MAX_LOADS; id++) {
+        const building_clock_load_t* a = &from->loads[id];
+        const building_clock_load_t* b = &to->loads[id];
+        if (a->status == BUILDING_CLOCK_LOAD_UNUSED || a->status != b->status || a->digit_id != b->digit_id || a->section_id != b->section_id || a->carrier_worker_id != b->carrier_worker_id)
+            continue;
+        out->loads[id].position = interpolate_point(a->position, b->position, offset);
+        out->loads[id].placement_progress_per_mille = (uint16_t)interpolate_clock(a->placement_progress_per_mille, b->placement_progress_per_mille, offset);
+    }
+    for (uint8_t id = 0; id < from->falling_section_count; id++) {
+        building_clock_falling_section_t* section = &out->falling_sections[id];
+        for (uint8_t next = 0; next < to->falling_section_count; next++) {
+            const building_clock_falling_section_t* b = &to->falling_sections[next];
+            if (section->source_digit_id == b->source_digit_id && section->source_section_id == b->source_section_id) {
+                section->elapsed_ms = interpolate_clock(section->elapsed_ms, b->elapsed_ms, offset);
+                break;
+            }
+        }
+    }
+    for (uint8_t id = 0; id < from->crane_count && id < to->crane_count; id++) {
+        if (from->cranes[id].suspended_load_id == to->cranes[id].suspended_load_id)
+            out->cranes[id].hook_position = interpolate_point(from->cranes[id].hook_position, to->cranes[id].hook_position, offset);
+    }
+    for (uint8_t id = 0; id < from->cart_count && id < to->cart_count; id++) {
+        if (from->carts[id].status == to->carts[id].status && from->carts[id].current_stop_id == to->carts[id].current_stop_id) {
+            out->carts[id].route_progress_per_mille = (uint16_t)interpolate_clock(from->carts[id].route_progress_per_mille, to->carts[id].route_progress_per_mille, offset);
+            out->carts[id].transfer_elapsed_ms = (uint16_t)interpolate_clock(from->carts[id].transfer_elapsed_ms, to->carts[id].transfer_elapsed_ms, offset);
+        }
+    }
+    for (uint8_t bay = 0; bay < previous->world->debris_bay_count; bay++) {
+        if (from->recovery_chutes[bay].carrying_sack == to->recovery_chutes[bay].carrying_sack)
+            out->recovery_chutes[bay].elapsed_ms = (uint16_t)interpolate_clock(from->recovery_chutes[bay].elapsed_ms, to->recovery_chutes[bay].elapsed_ms, offset);
+    }
+    if (from->animals.phase == to->animals.phase && from->animals.started_ms == to->animals.started_ms) {
+        out->animals.phase_elapsed_ms = interpolate_clock(from->animals.phase_elapsed_ms, to->animals.phase_elapsed_ms, offset);
+        interpolate_animal(&from->animals.mouse, &to->animals.mouse, offset, &out->animals.mouse);
+        interpolate_animal(&from->animals.cat, &to->animals.cat, offset, &out->animals.cat);
+    }
+    if (from->accident.phase == to->accident.phase && from->accident.started == to->accident.started) {
+        out->accident.elapsed_ms = interpolate_clock(from->accident.elapsed_ms, to->accident.elapsed_ms, offset);
+        out->accident.entry_elapsed_ms = interpolate_clock(from->accident.entry_elapsed_ms, to->accident.entry_elapsed_ms, offset);
+    }
+}
+
 const char* building_clock_scene_status_name(building_clock_scene_status_t status) {
     switch (status) {
     case BUILDING_CLOCK_SCENE_OK:

@@ -28,6 +28,11 @@ typedef struct {
 } building_clock_scene_snapshot_t;
 
 building_clock_scene_status_t building_clock_scene_capture(const building_clock_world_t* world, const building_clock_simulation_t* simulation, building_clock_scene_snapshot_t* snapshot);
+/* Read-only presentation between consecutive 50 ms samples. Discrete ownership,
+ * identities and phases change only at sample boundaries. Integer positions and
+ * continuous animation clocks interpolate; neither simulation is advanced.
+ * output must be distinct from both inputs. Out-of-range times are clamped. */
+void building_clock_scene_interpolate(const building_clock_scene_snapshot_t* previous, const building_clock_scene_snapshot_t* current, uint64_t elapsed_ms, building_clock_scene_snapshot_t* output);
 const char* building_clock_scene_status_name(building_clock_scene_status_t status);
 
 #ifdef __cplusplus

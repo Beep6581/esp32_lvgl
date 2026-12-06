@@ -31,13 +31,13 @@ config BUILDERS_ROOT_SEED
     default "0x6a09e667f3bcc909"
 
 config BUILDERS_RENDER_PERIOD_MS
-    int "Full-redraw presentation period (ms)"
+    int "Builders presentation period (ms)"
     range 1 1000
-    default 50
+    default 30
     help
-        Default 20 FPS matches the existing 50 ms simulation/pose cadence.
-        This affects presentation only; reduce for hardware profiling.
-        Simulation remains fixed at 50 ms regardless of render performance.
+        Default 33.3 FPS uses dirty tiles and interpolation between the fixed
+        50 ms simulation samples. This changes presentation only; gameplay
+        and construction timing remain independent of rendering performance.
 
 config BUILDERS_DEMO_CLOCK
     bool "Use a fixed-start demo clock for hardware profiling"

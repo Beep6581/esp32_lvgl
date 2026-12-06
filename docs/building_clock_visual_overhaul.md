@@ -1,8 +1,8 @@
 # Clock - Builders visual/gameplay status
 
 Reviewed 2026-12-06 on `buildclock`, after shared-renderer/firmware integration
-commit `d05ac7b` and scheduling checkpoint `31e3a3b`, with an uncommitted
-planning-latency optimization. This handoff retains the animal
+commit `d05ac7b`, scheduling checkpoint `31e3a3b` and planning optimization
+`0720cc8`, with an uncommitted rendering/smoothness improvement. This handoff retains the animal
 story, selected character artwork, mixed crew and faster bottle throws. The
 previously failing ladder-junction regression passes the full 32-root animal
 batch. Living-site and reusable-crane behavior remains unchanged.
@@ -15,12 +15,224 @@ measurements remain below, with current matched reruns identified separately.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
 
-## Shared RGB565 renderer and ESP32 app mode (2026-12-03)
+## Rendering performance and smoother presentation (2026-12-06)
+
+Current implementation, following planning-latency commit `0720cc8`.
+The accepted artwork and simulation remain shared with Linux. Default firmware
+presentation changes from 50 to 30 ms (20 to 33.3 nominal FPS). The authoritative
+simulation still advances in 50 ms quanta at the original movement/action rates.
+LCD timing, PCLK, bounce buffers, panel framebuffer count, cache, PSRAM, LVGL and
+the other application modes are unchanged.
+
+### Evidence and selected approach
+
+A temporary on-device startup probe measured the existing whole-screen clear
+at 15.199 ms and full redraw at 26.213 ms, averaged over twenty repetitions.
+This probe was removed. It established that writing unchanged RGB565 background
+pixels accounted for much of the cost; drawing only changed regions was useful.
+
+Flame Clock's 32-pixel dirty tiles and safe alternating-buffer synchronization
+apply here. Its cell/sprite comparison cannot directly describe Builders'
+procedural artwork. The selected solution records the existing opaque rectangle
+and line primitives, in their original draw order. Exact comparisons with the
+previous command at each index mark both old and new bounds as dirty. Removed
+trailing commands also mark their old bounds. Command-count changes can cause
+conservative extra damage, but cannot leave stale pixels. No hash collision or
+hand-maintained worker/effect bounds are involved.
+
+After the existing completion fence makes the old front reusable, tiles changed
+in the last image are copied from the current front unless they will be fully
+redrawn anyway. Dirty tiles are cleared and intersecting commands replayed in
+order, clipped to those tiles. Axis-aligned lines use inclusive rectangle spans
+instead of dispatching one clipped pixel at a time; diagonal rasterization is
+unchanged. Exact pixel comparison against the current front suppresses identical
+submissions, including commands whose changes are hidden by later drawing.
+
+The fixed cache holds 4096 commands in 49620 bytes of caller-owned PSRAM. Exhaustion
+falls back to the existing complete renderer and invalidates the incremental
+history. It never truncates artwork. A deliberately sixteen-command test build
+exercises this path. Full redraw remains available for scaled surfaces, overlays
+and reference tests. No third full-screen image is allocated.
+
+Alternatives considered:
+
+- Faster full redraw would still rewrite 460800 bytes each frame and would not
+  produce intermediate poses by itself.
+- A cached full-screen background adds another 460800 bytes and still needs
+  reliable damage for every moving effect.
+- Manually tracking bounds of each worker/load/animal/falling brick is smaller
+  initially, but duplicates knowledge of the artwork and is easy to invalidate
+  when it changes.
+- Shortening simulation quanta changes scheduling and integer movement/replay
+  behavior. Presentation interpolation supplies known intermediate positions
+  without that change.
+- Extrapolation could predict a worker through a reservation or state boundary.
+  The selected one-quantum delay instead uses two known samples.
+
+### Intermediate poses, timing and diagnostics
+
+The simulation publishes two alternating semantic snapshots under its existing
+mutex. The renderer copies/interpolates into its own scene using monotonic time
+minus 50 ms, clamped to the available endpoints. Worker positions, carried kits,
+rope anchors, crane hooks, cart travel, falling-section ages, animal motion and
+continuous action/effect clocks interpolate with integer arithmetic. Discrete
+ownership, incarnation, jobs and phases change only at sample boundaries.
+Matching falling sections use semantic digit/section references, not array index.
+No renderer output is fed back to gameplay. Exact endpoints preserve the original
+scene, and late simulation samples are held rather than predicted.
+
+Pixel positions remain integral. No blending, antialiasing, rescaled artwork or
+faster limbs are introduced. A worker moving roughly four pixels per old frame
+now has intermediate two/three-pixel positions. Some tiny movements and slow
+discrete poses naturally produce unchanged images; these are not resubmitted.
+
+The 40 FPS trial produced real new images but had more 25 ms deadline overruns
+during heavy collapse. The default 30 ms period leaves more room for those
+frames and reduces CPU/memory traffic. Menuconfig can still select 25 ms for
+testing. Missed presentation slots are skipped instead of issuing catch-up
+bursts; simulation elapsed time is independently retained as before.
+
+Serial output itself caused a recurring five-second pause when emitted by the
+renderer. A one-record queue now hands diagnostics to a priority-one logger
+with a fixed 4096-byte stack. Enqueue never blocks the renderer; a busy logger
+drops a report rather than delaying gameplay. Simulation/render priorities and
+their two 8192-byte stacks are unchanged. The additional logger stack was selected
+after a 3072-byte trial left only 584 bytes free while formatting long reports.
+
+Every five seconds diagnostics report raster/snapshot-lock/buffer-wait timings,
+changed submissions, skipped identical images, dirty/copy tiles, command high
+water, overflow fallbacks and submission-interval bins. `late` uses the selected
+presentation budget, so it cannot be compared directly with the old 50 ms count.
+Submission intervals describe changed images: long quiet intervals can be
+intentional and must be read with `unchanged`, not labeled display stalls.
+All are elapsed on-device times, including interrupts, rather than exclusive CPU
+cycles or optical LCD measurements. The LCD continues its existing ~54.09 Hz
+scan, so 33.3/40 FPS image updates cannot have perfectly uniform optical intervals
+at that refresh rate. The completion fence is unchanged and remains conservative.
+
+### Verification and visual evidence
+
+The incremental/full-render oracle covers all five topology families with
+100-second single-digit and 180-second rollover/midnight scenarios, at both
+25 ms intermediate and 50 ms authoritative instants. It also checks repeated
+images and synchronization of the alternating old back buffer. All images match.
+The maximum observed command count is 2160, with no overflow in that batch.
+Focused interpolation tests cover endpoint identity, intermediate positions,
+carried materials, fall ages, clamping, ownership/replacement boundaries and
+non-mutation. SDL line/stride/clip tests remain in place.
+
+An independent preserved pre-change viewer provides 1601 images from a complete
+80-second single-digit sequence. All original 50 ms endpoints match exactly;
+1503 of 1600 halfway images differ from both adjacent originals. This verifies
+that the extra frames carry new visual information. The 32-root/480-case
+throughput output is byte-identical to the planning baseline: six plus relief
+still achieves 87/96 (90.6%) single-digit transitions stable within 60 seconds.
+No construction timing or clock behavior was tuned in this pass.
+
+Repository-local ignored artifacts are under `build/builders_rendering`:
+`before_after.mp4`, `loop_single.mp4`, `bridge_midnight.mp4`,
+`central_rollover.mp4`, `towers_animals.mp4`, `accident.mp4`, their source PNG sequences,
+`consecutive.png`, `midnight.png`, `visual_equivalence.log`, `oracle_final.log`,
+sanitizer/test/strict-build logs and before/after hardware captures. Inspection
+used ordered complete sequences and consecutive native-resolution frames.
+No real-time movie playback or optical camera measurement is claimed.
+`before_after.mp4` compares 20 FPS with the 40 FPS interpolation diagnostic;
+`loop_33fps.mp4` instead uses the selected nominal 30 ms firmware interval.
+
+Observed in those sequences: moving workers remain crisp and separately readable;
+baskets and suspended loads follow their carriers, ropes retain their anchors,
+and the collapse wave gains intermediate positions without changing its final
+rubble. The midnight sequence still finishes as four masonry zeroes. Discrete
+brick installation, pose changes and state-boundary updates remain intentionally
+coarse. Existing crowding or logistics behavior is not revised here.
+
+### Final hardware measurements
+
+Six matched final runs cover all five families: four 100-wall-second single
+fixtures starting 14:37:35, plus central-world 180-second 14:59:35 and 23:59:35
+fixtures. Each run resets only at boot, then advances minutes naturally,
+including unfinished projects. Comparisons use the saved planning-optimized
+full-redraw logs under `build/builders_planning`, with the same roots, generator
+version 6, accepted attempt 0 and clock inputs. Final logs/JSON are in
+`build/builders_rendering/*_final.log` and `matched_summary.json`.
+
+| Workload | Full redraw window mean range (ms) | Incremental window mean range (ms) | Raster peak before -> after (ms) | Changed FPS in transition windows |
+| --- | ---: | ---: | ---: | ---: |
+| Lower single | 27.07-27.91 | 4.77-13.57 | 30.15 -> 32.93 | 31.5-33.4 |
+| Bridge single | 26.58-27.71 | 4.75-13.19 | 29.92 -> 34.21 | 25.4-33.3 |
+| Loop single | 26.95-28.19 | 3.98-12.80 | 30.31 -> 34.75 | 21.9-33.3 |
+| Towers single | 26.49-27.53 | 4.63-11.41 | 29.70 -> 33.04 | 31.9-33.3 |
+| Central rollover | 22.98-25.74 | 4.35-13.46 | 27.54 -> 31.31 | 30.1-33.4 |
+| Central midnight | 21.98-25.88 | 4.92-14.86 | 27.95 -> 32.20 | 28.9-33.4 |
+
+The table's FPS counts only changed RGB565 images, and a transition window means
+its ending sample has a non-stable digit. Low bridge/loop windows include the
+quiet lead-up to rollover; they skip unchanged poses instead of manufacturing
+frames. Moving scenes generally deliver about 33 changed images per second,
+versus the former 20. The six runs contain 146 complete windows, 732.635 logged
+seconds and 24256 render passes. Of those, 171 (0.70%) exceed the new 30 ms
+frame budget. This is not a zero-miss guarantee. There are no simulation/route
+errors, fatal logs, late simulation catch-up passes or full-render overflows.
+Hardware command high water is 2043; the broader host oracle reaches 2160.
+
+Mean rendering is substantially cheaper, but peak raster cost rises slightly:
+broad damage still needs bookkeeping and buffer synchronization. Higher-rate
+trials show why the default is conservative. The central 40 FPS trial with
+asynchronous logging has 201 25-ms-budget misses, whereas the final midnight
+run misses fewer deadlines at 30 ms. The two budgets are different, so raw late
+counts are not a fair comparison with the old 50 ms baseline. Initial trials
+are retained separately in `central_40fps.log`, `central_async40.log`,
+`loop33.log` and `loop30.log`; these precede final allocation/settings.
+
+Snapshot/lock worst observed time is 25.418 ms, still governed by the remaining
+planning burst rather than ordinary capture. The single-digit fixture completion
+brackets remain about 35-45 seconds after rollover. Heavy central projects still
+miss their first minute as before, accept subsequent targets safely, complete
+unchanged digit work and continue normally. Rendering improvements do not alter
+physical logistics or manufacture completed digits.
+
+Final raw storage is 11888 bytes internal app context, 42464 bytes PSRAM for the
+world plus three snapshots, and 49620 bytes PSRAM for the command cache. The
+simulation/model sizes and both existing panel images are unchanged. Comparing
+actual free heaps with the planning baseline shows 73940 bytes more PSRAM and
+4844 bytes more internal RAM used, including the logger/queue/TCB and allocation
+overheads. Free internal heap remains exactly 88915 bytes (largest block 38912),
+and free PSRAM 6628884 bytes throughout all six runs. Minimum free task stacks
+are 3424 bytes simulation, 5452 renderer and 1672 logger. No leak or stack
+exhaustion appears in these captures.
+
+Verification: 20 core and 20 viewer/diagnostic CTest entries pass, including the
+forced-overflow renderer and four serial-summary fixtures. Focused ASan/UBSan
+renderer/overflow tests pass with leak detection enabled outside the sandbox.
+Strict C11/conversion/shadow compilation passes for the changed scene/raster
+implementation and focused tests; formatting, ASCII and whitespace checks pass.
+Builders builds/flashes successfully. An isolated build of the existing particle
+clock also passes, using a copy of local sdkconfig, with no change to the user's
+configuration or the running device. Only the existing SDK atomic-header
+warnings and component include-directory warnings remain; no changed-source
+warnings were found.
+
+Remaining limits: damage grows conservatively when command counts shift; heavy
+frames can still miss a deadline; snapshot locking retains a rare planner stall;
+the 54 Hz scan does not divide evenly by the selected presentation rate. A
+future higher-FPS pass should measure broad-damage fallback/per-layer comparison
+and presentation phase, rather than increase simulation speed. No such extra
+optimization is assumed here. Optical display stability was not camera-measured.
+
+The device retains the final central-root midnight profiling image, demo boot
+23:59:35 on 1984-10-26, followed by continuous clock progression at normal speed.
+The serial reader has exited and released `/dev/ttyACM0`. Source changes remain
+uncommitted on `buildclock`; no other branch/reference was modified. Ordinary
+local app selection remains the particle clock, with repository defaults and
+all display/cache/PSRAM configuration preserved.
+
+## Historical shared RGB565 renderer integration (2026-12-03)
 
 Committed in `d05ac7b`, following `31e3a3b`. Gameplay, generator version,
 capacities, speeds, actions and timing profiles are unchanged. Display timing,
 bounce buffers, two panel framebuffers, cache, PSRAM and LVGL configuration are
-unchanged. No dirty-region optimization is included.
+unchanged. This historical integration checkpoint used full redraw; the current
+dirty-region/interpolation implementation is described above.
 
 ### Architecture and implementation
 
@@ -475,9 +687,11 @@ warnings), clang-format, ASCII and diff checks pass. The final Builders firmware
 build/flash succeeds; full builds still report the SDK `atomic.h` unused-static
 warnings noted above, with no changed-source warnings found.
 
-The serial reader has exited and released the port. The device remains on the
-optimized central-root midnight profile (boot demo time 23:59:35, then continuous
-minutes), not synchronized wall time. Source/config changes remain uncommitted
+At this planning checkpoint the serial reader exited and released the port.
+The device retained the optimized central-root midnight profile (boot demo time
+23:59:35, then continuous minutes), not synchronized wall time. The planning
+changes were subsequently committed as `0720cc8`; the current rendering review
+above remains uncommitted
 on `buildclock`; the ordinary local sdkconfig still selects the particle clock.
 Planning optimization is complete for this milestone. Renderer optimization,
 higher animation frequency and broader on-device long-run qualification remain

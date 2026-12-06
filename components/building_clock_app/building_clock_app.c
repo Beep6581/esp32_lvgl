@@ -23,10 +23,12 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #define BUILDERS_STACK_BYTES 8192U
+#define BUILDERS_LOG_STACK_BYTES 4096U
 #define BUILDERS_LOG_PERIOD_US INT64_C(5000000)
 #define BUILDERS_FRAME_TIMEOUT_MS 250U
 
@@ -38,21 +40,39 @@ typedef struct {
 typedef struct {
     building_clock_world_t world;
     building_clock_scene_snapshot_t scene;
+    building_clock_scene_snapshot_t samples[2];
 } builders_external_t;
+
+typedef struct {
+    uint64_t elapsed_us, frames, attempts, unique, render_us, capture_us, wait_us;
+    uint64_t dirty_tiles, copied_tiles, interval_total, steps, simulation_us;
+    uint32_t render_max, capture_max, wait_max, late_frames, max_dirty, max_commands, fallbacks;
+    uint32_t intervals, interval_min, interval_max, interval_bins[6];
+    simulation_metrics_t simulation;
+    uint32_t internal_free, largest_free, psram_free, simulation_stack, render_stack;
+    int64_t utc_ms;
+    int32_t utc_offset;
+    uint64_t site_ms;
+    uint32_t completed, route_failures;
+    uint8_t workers, jobs, loads, current_hour, current_minute, target_hour, target_minute, phases[4], falling, debris;
+} builders_log_record_t;
 
 typedef struct {
     builders_external_t* external;
     building_clock_simulation_t simulation;
     building_clock_clock_t clock;
     SemaphoreHandle_t mutex;
-    TaskHandle_t simulation_task, render_task;
+    TaskHandle_t simulation_task, render_task, log_task;
+    QueueHandle_t log_queue;
     esp_lcd_panel_handle_t panel;
     uint16_t* buffers[2];
+    building_clock_render_cache_t* render_cache;
     volatile uint32_t completions;
     uint32_t safe_completion;
     unsigned back;
     bool pending;
     bool wall_time_valid;
+    unsigned sample_index;
     simulation_metrics_t metrics;
     int64_t started_us;
 } builders_app_t;
@@ -61,6 +81,39 @@ typedef struct {
  * One simulation owner; one renderer owns its copied scene and both buffers. */
 static builders_app_t s_app;
 static const char* TAG = "builders";
+
+/* UART writes can block for tens of milliseconds. Only this low-priority task
+ * formats/emits periodic diagnostics; a full queue drops a report, never a frame. */
+static void log_task(void* argument) {
+    builders_app_t* app = argument;
+    builders_log_record_t r;
+    for (;;) {
+        if (xQueueReceive(app->log_queue, &r, portMAX_DELAY) != pdTRUE)
+            continue;
+        ESP_LOGI(TAG, "damage: commands-max=%" PRIu32 " tiles(mean/max)=%" PRIu64 "/%" PRIu32 " copied-mean=%" PRIu64 " fallbacks=%" PRIu32 " unchanged=%" PRIu64, r.max_commands,
+                 r.dirty_tiles / r.attempts, r.max_dirty, r.copied_tiles / r.attempts, r.fallbacks, r.attempts - r.frames);
+        ESP_LOGI(TAG,
+                 "pacing: intervals=%" PRIu32 " us(min/mean/max)=%" PRIu32 "/%" PRIu64 "/%" PRIu32 " bins(<20/25/30/40/60/>=60ms)=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32,
+                 r.intervals, r.intervals == 0 ? 0 : r.interval_min, r.intervals == 0 ? 0 : r.interval_total / r.intervals, r.interval_max, r.interval_bins[0], r.interval_bins[1], r.interval_bins[2],
+                 r.interval_bins[3], r.interval_bins[4], r.interval_bins[5]);
+        ESP_LOGI(TAG,
+                 "dirty RGB565: submit=%" PRIu64 ".%01" PRIu64 " FPS unique=%" PRIu64 " frames/%" PRIu64 "ms render=%" PRIu64 "/%" PRIu32 "us capture+lock=%" PRIu64 "/%" PRIu32 "us wait=%" PRIu64
+                 "/%" PRIu32 "us late=%" PRIu32,
+                 r.frames * 1000000 / r.elapsed_us, r.frames * 10000000 / r.elapsed_us % 10, r.unique, r.elapsed_us / 1000, r.render_us / r.attempts, r.render_max, r.capture_us / r.attempts,
+                 r.capture_max, r.wait_us / r.attempts, r.wait_max, r.late_frames);
+        ESP_LOGI(TAG,
+                 "sim: steps=%" PRIu64 " mean=%" PRIu64 "us window-max=%" PRIu32 "us worst-ever=%" PRIu32 "us backlog=%" PRIu32 "/%" PRIu32 "ms late-passes=%" PRIu32 " errors=%" PRIu32
+                 " | internal=%u largest=%u psram=%u stacks(sim/render)=%u/%u B | workers=%u jobs=%u loads=%u log-stack=%u B",
+                 r.steps, r.steps == 0 ? 0 : r.simulation_us / r.steps, r.simulation.window_worst_us, r.simulation.worst_us, r.simulation.backlog_ms, r.simulation.worst_backlog_ms,
+                 r.simulation.late_steps, r.simulation.errors, (unsigned)r.internal_free, (unsigned)r.largest_free, (unsigned)r.psram_free, (unsigned)r.simulation_stack, (unsigned)r.render_stack,
+                 r.workers, r.jobs, r.loads, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        building_clock_local_time_t civil;
+        if (building_clock_local_time(r.utc_ms, r.utc_offset, &civil))
+            ESP_LOGI(TAG, "site: ms=%" PRIu64 " clock=%02u:%02u:%02u current=%02u:%02u target=%02u:%02u phases=%u/%u/%u/%u falling=%u debris=%u completed=%" PRIu32 " routes-failed=%" PRIu32,
+                     r.site_ms, civil.hour, civil.minute, civil.second, r.current_hour, r.current_minute, r.target_hour, r.target_minute, r.phases[0], r.phases[1], r.phases[2], r.phases[3], r.falling,
+                     r.debris, r.completed, r.route_failures);
+    }
+}
 
 static bool IRAM_ATTR frame_complete(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t* event, void* context) {
     (void)panel;
@@ -189,6 +242,11 @@ static void simulation_task(void* argument) {
                 }
                 next_recycle_ms = app->simulation.state.elapsed_ms + 1000U;
             }
+            const unsigned next_sample = app->sample_index ^ 1U;
+            if (building_clock_scene_capture(&app->external->world, &app->simulation, &app->external->samples[next_sample]) == BUILDING_CLOCK_SCENE_OK)
+                app->sample_index = next_sample;
+            else
+                app->metrics.errors++;
         }
         app->metrics.backlog_ms = (uint32_t)(backlog_us / 1000U > UINT32_MAX ? UINT32_MAX : backlog_us / 1000U);
         if (app->metrics.backlog_ms > app->metrics.worst_backlog_ms)
@@ -210,7 +268,12 @@ static void render_task(void* argument) {
     app->render_task = xTaskGetCurrentTaskHandle();
     TickType_t wake = xTaskGetTickCount();
     int64_t window_start = esp_timer_get_time();
-    uint64_t frames = 0, unique = 0, render_us = 0, capture_us = 0, wait_us = 0, previous_elapsed = UINT64_MAX;
+    uint64_t frames = 0, attempts = 0, unique = 0, render_us = 0, capture_us = 0, wait_us = 0, previous_elapsed = UINT64_MAX;
+    uint64_t dirty_tiles = 0, copied_tiles = 0;
+    uint32_t max_dirty = 0, max_commands = 0, fallbacks = 0;
+    int64_t last_submit_us = 0;
+    uint64_t interval_total = 0;
+    uint32_t intervals = 0, interval_min = UINT32_MAX, interval_max = 0, interval_bins[6] = {0};
     uint32_t render_max = 0, capture_max = 0, wait_max = 0, late_frames = 0;
     simulation_metrics_t previous_metrics = {0};
     for (;;) {
@@ -220,27 +283,49 @@ static void render_task(void* argument) {
         const bool log_due = esp_timer_get_time() - window_start >= BUILDERS_LOG_PERIOD_US;
         const int64_t capture_start = esp_timer_get_time();
         xSemaphoreTake(app->mutex, portMAX_DELAY);
-        const building_clock_scene_status_t status = building_clock_scene_capture(&app->external->world, &app->simulation, &app->external->scene);
+        /* One quantum of presentation delay provides known endpoints rather
+         * than predicting movement through a reservation or phase boundary. */
+        const uint64_t wall_elapsed_ms = (uint64_t)(esp_timer_get_time() - app->started_us) / 1000U;
+        const uint64_t presentation_ms = wall_elapsed_ms > BUILDING_CLOCK_SIMULATION_QUANTUM_MS ? wall_elapsed_ms - BUILDING_CLOCK_SIMULATION_QUANTUM_MS : 0U;
+        building_clock_scene_interpolate(&app->external->samples[app->sample_index ^ 1U], &app->external->samples[app->sample_index], presentation_ms, &app->external->scene);
         const simulation_metrics_t sim = app->metrics;
         const int64_t utc_ms = app->clock.utc_ms;
         const int32_t offset = app->clock.utc_offset_seconds;
         if (log_due)
             app->metrics.window_worst_us = 0;
         xSemaphoreGive(app->mutex);
-        if (status != BUILDING_CLOCK_SCENE_OK) {
-            ESP_LOGE(TAG, "invalid scene: %s", building_clock_scene_status_name(status));
-            vTaskDelay(pdMS_TO_TICKS(50));
-            continue;
-        }
         const uint32_t capture = (uint32_t)(esp_timer_get_time() - capture_start);
         building_clock_surface_t surface;
         ESP_ERROR_CHECK(building_clock_surface_init(&surface, app->buffers[app->back], BOARD_LCD_HRES, BOARD_LCD_VRES, BOARD_LCD_HRES) ? ESP_OK : ESP_ERR_INVALID_SIZE);
         const int64_t render_start = esp_timer_get_time();
-        building_clock_render(&surface, &app->external->scene, NULL);
+        const building_clock_render_stats_t damage = building_clock_render_incremental(&surface, app->buffers[app->back ^ 1U], &app->external->scene, app->render_cache);
         const uint32_t raster = (uint32_t)(esp_timer_get_time() - render_start);
-        ESP_ERROR_CHECK(submit_frame(app));
-        frames++;
-        unique += previous_elapsed != app->external->scene.state.elapsed_ms;
+        attempts++;
+        dirty_tiles += damage.dirty_tiles;
+        copied_tiles += damage.copied_tiles;
+        if (damage.dirty_tiles > max_dirty)
+            max_dirty = damage.dirty_tiles;
+        if (damage.commands > max_commands)
+            max_commands = damage.commands;
+        fallbacks += damage.full_redraw;
+        if (damage.changed_tiles != 0U) {
+            ESP_ERROR_CHECK(submit_frame(app));
+            frames++;
+            const int64_t submitted = esp_timer_get_time();
+            if (last_submit_us != 0) {
+                const uint32_t interval = (uint32_t)(submitted - last_submit_us);
+                interval_total += interval;
+                intervals++;
+                if (interval < interval_min)
+                    interval_min = interval;
+                if (interval > interval_max)
+                    interval_max = interval;
+                const unsigned bin = interval < 20000U ? 0U : interval < 25000U ? 1U : interval < 30000U ? 2U : interval < 40000U ? 3U : interval < 60000U ? 4U : 5U;
+                interval_bins[bin]++;
+            }
+            last_submit_us = submitted;
+        }
+        unique += damage.changed_tiles != 0U && previous_elapsed != app->external->scene.state.elapsed_ms;
         previous_elapsed = app->external->scene.state.elapsed_ms;
         render_us += raster;
         capture_us += capture;
@@ -255,30 +340,70 @@ static void render_task(void* argument) {
         if (now - frame_start > CONFIG_BUILDERS_RENDER_PERIOD_MS * 1000)
             late_frames++;
         if (log_due) {
-            const uint64_t elapsed = (uint64_t)(now - window_start);
-            const uint64_t steps = sim.steps - previous_metrics.steps;
-            ESP_LOGI(TAG,
-                     "full RGB565: submit=%" PRIu64 ".%01" PRIu64 " FPS unique=%" PRIu64 " frames/%" PRIu64 "ms render=%" PRIu64 "/%" PRIu32 "us capture+lock=%" PRIu64 "/%" PRIu32 "us wait=%" PRIu64
-                     "/%" PRIu32 "us late=%" PRIu32,
-                     frames * 1000000 / elapsed, frames * 10000000 / elapsed % 10, unique, elapsed / 1000, render_us / frames, render_max, capture_us / frames, capture_max, wait_us / frames, wait_max,
-                     late_frames);
-            ESP_LOGI(TAG,
-                     "sim: steps=%" PRIu64 " mean=%" PRIu64 "us window-max=%" PRIu32 "us worst-ever=%" PRIu32 "us backlog=%" PRIu32 "/%" PRIu32 "ms late-passes=%" PRIu32 " errors=%" PRIu32
-                     " | internal=%u largest=%u psram=%u stacks(sim/render)=%u/%u B | workers=%u jobs=%u loads=%u",
-                     steps, steps == 0 ? 0 : (sim.total_us - previous_metrics.total_us) / steps, sim.window_worst_us, sim.worst_us, sim.backlog_ms, sim.worst_backlog_ms, sim.late_steps, sim.errors,
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(app->simulation_task), (unsigned)uxTaskGetStackHighWaterMark(NULL),
-                     app->external->scene.state.worker_count, app->external->scene.state.used_job_slot_count, app->external->scene.state.used_load_slot_count);
-            building_clock_local_time_t civil;
-            if (building_clock_local_time(utc_ms, offset, &civil)) {
-                const building_clock_simulation_state_t* state = &app->external->scene.state;
-                ESP_LOGI(TAG, "site: ms=%" PRIu64 " clock=%02u:%02u:%02u current=%02u:%02u target=%02u:%02u phases=%u/%u/%u/%u falling=%u debris=%u completed=%" PRIu32 " routes-failed=%" PRIu32,
-                         state->elapsed_ms, civil.hour, civil.minute, civil.second, state->current_hour, state->current_minute, state->target_hour, state->target_minute, state->digits[0].lifecycle,
-                         state->digits[1].lifecycle, state->digits[2].lifecycle, state->digits[3].lifecycle, state->falling_section_count, state->used_debris_slot_count,
-                         app->external->scene.metrics.digits_completed, app->external->scene.metrics.route_failures);
-            }
+            const building_clock_simulation_state_t* state = &app->external->scene.state;
+            builders_log_record_t record = {
+                .elapsed_us = (uint64_t)(now - window_start),
+                .frames = frames,
+                .attempts = attempts,
+                .unique = unique,
+                .render_us = render_us,
+                .capture_us = capture_us,
+                .wait_us = wait_us,
+                .dirty_tiles = dirty_tiles,
+                .copied_tiles = copied_tiles,
+                .interval_total = interval_total,
+                .steps = sim.steps - previous_metrics.steps,
+                .simulation_us = sim.total_us - previous_metrics.total_us,
+                .render_max = render_max,
+                .capture_max = capture_max,
+                .wait_max = wait_max,
+                .late_frames = late_frames,
+                .max_dirty = max_dirty,
+                .max_commands = max_commands,
+                .fallbacks = fallbacks,
+                .intervals = intervals,
+                .interval_min = interval_min,
+                .interval_max = interval_max,
+                .simulation = sim,
+                .internal_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                .largest_free = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                .psram_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                .simulation_stack = (uint32_t)uxTaskGetStackHighWaterMark(app->simulation_task),
+                .render_stack = (uint32_t)uxTaskGetStackHighWaterMark(NULL),
+                .utc_ms = utc_ms,
+                .utc_offset = offset,
+                .site_ms = state->elapsed_ms,
+                .completed = app->external->scene.metrics.digits_completed,
+                .route_failures = app->external->scene.metrics.route_failures,
+                .workers = state->worker_count,
+                .jobs = state->used_job_slot_count,
+                .loads = state->used_load_slot_count,
+                .current_hour = state->current_hour,
+                .current_minute = state->current_minute,
+                .target_hour = state->target_hour,
+                .target_minute = state->target_minute,
+                .falling = state->falling_section_count,
+                .debris = state->used_debris_slot_count,
+            };
+            for (unsigned i = 0; i < 6; i++)
+                record.interval_bins[i] = interval_bins[i];
+            for (unsigned i = 0; i < 4; i++)
+                record.phases[i] = (uint8_t)state->digits[i].lifecycle;
+            (void)xQueueSend(app->log_queue, &record, 0);
             previous_metrics = sim;
             frames = 0;
+            attempts = 0;
+            dirty_tiles = 0;
+            copied_tiles = 0;
+            max_dirty = 0;
+            max_commands = 0;
+            fallbacks = 0;
+            intervals = 0;
+            interval_min = UINT32_MAX;
+            interval_max = 0;
+            interval_total = 0;
+            for (unsigned i = 0; i < 6; i++)
+                interval_bins[i] = 0;
             unique = 0;
             render_us = 0;
             capture_us = 0;
@@ -289,7 +414,15 @@ static void render_task(void* argument) {
             late_frames = 0;
             window_start = now;
         }
-        xTaskDelayUntil(&wake, pdMS_TO_TICKS(CONFIG_BUILDERS_RENDER_PERIOD_MS));
+        /* Skip missed presentation slots instead of issuing a burst to catch
+         * up. Simulation backlog is independently retained by its owner. */
+        TickType_t period = pdMS_TO_TICKS(CONFIG_BUILDERS_RENDER_PERIOD_MS);
+        if (period == 0)
+            period = 1;
+        const TickType_t tick = xTaskGetTickCount();
+        if (tick - wake >= period)
+            wake += (tick - wake) / period * period;
+        xTaskDelayUntil(&wake, period);
     }
 }
 
@@ -333,30 +466,42 @@ static esp_err_t initialize_app(builders_app_t* app, esp_lcd_panel_handle_t pane
     app->mutex = xSemaphoreCreateMutex();
     if (app->mutex == NULL)
         return ESP_ERR_NO_MEM;
+    app->log_queue = xQueueCreate(1, sizeof(builders_log_record_t));
+    if (app->log_queue == NULL) {
+        vSemaphoreDelete(app->mutex);
+        return ESP_ERR_NO_MEM;
+    }
     app->back = 1U;
     const esp_lcd_rgb_panel_event_callbacks_t callbacks = {.on_frame_buf_complete = frame_complete};
     esp_err_t error = esp_lcd_rgb_panel_register_event_callbacks(panel, &callbacks, app);
     if (error != ESP_OK) {
+        vQueueDelete(app->log_queue);
         vSemaphoreDelete(app->mutex);
         app->mutex = NULL;
         return error;
     }
     /* Build and submit the first complete frame before main enables backlight.
      * Only the unused back buffer is written, never the active scanout. */
-    if (building_clock_scene_capture(&app->external->world, &app->simulation, &app->external->scene) != BUILDING_CLOCK_SCENE_OK)
+    if (building_clock_scene_capture(&app->external->world, &app->simulation, &app->external->samples[0]) != BUILDING_CLOCK_SCENE_OK)
         error = ESP_FAIL;
+    app->external->samples[1] = app->external->samples[0];
+    app->external->scene = app->external->samples[0];
     building_clock_surface_t initial;
     if (!building_clock_surface_init(&initial, app->buffers[app->back], BOARD_LCD_HRES, BOARD_LCD_VRES, BOARD_LCD_HRES))
         error = ESP_FAIL;
     if (error == ESP_OK) {
-        building_clock_render(&initial, &app->external->scene, NULL);
+        (void)building_clock_render_incremental(&initial, app->buffers[app->back ^ 1U], &app->external->scene, app->render_cache);
         error = submit_frame(app);
     }
     if (error == ESP_OK && xTaskCreate(simulation_task, "builders_sim", BUILDERS_STACK_BYTES, app, 5, &app->simulation_task) != pdPASS)
         error = ESP_ERR_NO_MEM;
+    if (error == ESP_OK && xTaskCreate(log_task, "builders_log", BUILDERS_LOG_STACK_BYTES, app, 1, &app->log_task) != pdPASS)
+        error = ESP_ERR_NO_MEM;
     if (error == ESP_OK && xTaskCreate(render_task, "builders_draw", BUILDERS_STACK_BYTES, app, 4, &app->render_task) != pdPASS)
         error = ESP_ERR_NO_MEM;
     if (error != ESP_OK) {
+        if (app->log_task != NULL)
+            vTaskDelete(app->log_task);
         if (app->simulation_task != NULL) {
             vTaskDelete(app->simulation_task);
             app->simulation_task = NULL;
@@ -364,14 +509,16 @@ static esp_err_t initialize_app(builders_app_t* app, esp_lcd_panel_handle_t pane
         const esp_lcd_rgb_panel_event_callbacks_t empty = {0};
         esp_lcd_rgb_panel_register_event_callbacks(panel, &empty, NULL);
         vSemaphoreDelete(app->mutex);
+        vQueueDelete(app->log_queue);
         app->mutex = NULL;
         return error;
     }
     ESP_LOGI(TAG, "seed=%016" PRIx64 " requested=%016" PRIx64 " version=%" PRIu32 " attempt=%u family=%u fallback=%u nodes=%u edges=%u", app->external->world.replay.root_seed, root,
              app->external->world.replay.generator_version, app->external->world.replay.generation_attempt, app->external->world.topology_family, selection.fallback_used,
              app->external->world.navigation.node_count, app->external->world.navigation.edge_count);
-    ESP_LOGI(TAG, "direct full redraw, sim=50ms presentation=%dms internal=%u B PSRAM scene/world=%u B + 2x%u B stacks; buffers=%p/%p, no third image", CONFIG_BUILDERS_RENDER_PERIOD_MS,
-             (unsigned)sizeof(*app), (unsigned)sizeof(*app->external), BUILDERS_STACK_BYTES, app->buffers[0], app->buffers[1]);
+    ESP_LOGI(TAG, "direct dirty tiles + interpolated poses, sim=50ms presentation=%dms internal=%u B PSRAM scene/world=%u B cache=%u B + stacks=2x%u+%u B; buffers=%p/%p, no third image",
+             CONFIG_BUILDERS_RENDER_PERIOD_MS, (unsigned)sizeof(*app), (unsigned)sizeof(*app->external), (unsigned)sizeof(*app->render_cache), BUILDERS_STACK_BYTES, BUILDERS_LOG_STACK_BYTES,
+             app->buffers[0], app->buffers[1]);
     ESP_LOGI(TAG, "startup task minimum free stack=%u B", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     const display_rgb_timing_t* lcd = display_get_rgb_timing();
     ESP_LOGI(TAG, "LCD timing=%s PCLK=%" PRIu32 "Hz", lcd->name, lcd->timing.pclk_hz);
@@ -389,9 +536,16 @@ esp_err_t building_clock_app_start(esp_lcd_panel_handle_t panel) {
     s_app.external = heap_caps_calloc(1, sizeof(*s_app.external), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (s_app.external == NULL)
         return ESP_ERR_NO_MEM;
+    s_app.render_cache = heap_caps_calloc(1, sizeof(*s_app.render_cache), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_app.render_cache == NULL) {
+        heap_caps_free(s_app.external);
+        s_app = (builders_app_t){0};
+        return ESP_ERR_NO_MEM;
+    }
     const esp_err_t error = initialize_app(&s_app, panel);
     if (error != ESP_OK) {
         heap_caps_free(s_app.external);
+        heap_caps_free(s_app.render_cache);
         s_app = (builders_app_t){0};
     }
     return error;

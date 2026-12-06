@@ -2,7 +2,8 @@
 
 Status: approved design direction plus current implementation notes.
 Reviewed on `buildclock`, 2026-12-06, after shared-renderer/firmware integration
-checkpoint `d05ac7b`, with hardware profiling and planning-latency optimization.
+checkpoint `d05ac7b` and planning optimization `0720cc8`, with the current
+uncommitted rendering/smoothness review.
 
 ## Current implementation and ChatGPT handoff
 
@@ -23,6 +24,11 @@ Requirements expressed as future goals are not claims of implemented behavior.
   cache, model/capacity changes or scheduling-policy changes were introduced.
   See the visual report's planning-latency section for measured worst-case gains
   and the additional stack requirement.
+- Presentation now supports exact dirty-tile rendering and interpolation between
+  consecutive 50 ms semantic snapshots. Firmware defaults to 30 ms presentation
+  (33.3 FPS) with one quantum of display latency. Neither route decisions nor
+  simulation stepping, movement speeds, work durations or random streams change.
+  See the visual report for hardware results, memory costs and limitations.
 - Stable-site behavior now belongs to the simulation, not viewer-fed jobs:
   shared maintenance kits, actual dust patches, girder servicing, beam checks,
   brief paired drawing reviews and tea stops. These bounded platform excursions

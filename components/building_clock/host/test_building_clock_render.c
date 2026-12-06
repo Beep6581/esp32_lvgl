@@ -59,30 +59,60 @@ static void check_clip_and_stride(void) {
     assert(pixels[0] == 0x1234 && pixels[121] == 0x1234);
 }
 
-static void check_scene(void) {
+static void check_scene(uint64_t seed, uint8_t hour, uint8_t minute, unsigned frames) {
     static building_clock_world_t world;
     static building_clock_simulation_t simulation, before;
-    static building_clock_scene_snapshot_t scene, original;
-    static uint16_t first[480 * 480], second[480 * 480];
-    const building_clock_world_selection_result_t result = building_clock_select_world(&world, UINT64_C(0x6a09e667f3bcc909), BUILDING_CLOCK_GENERATOR_VERSION);
+    static building_clock_scene_snapshot_t scene, original, previous;
+    static uint16_t first[480 * 480], buffers[2][480 * 480];
+    static building_clock_render_cache_t cache;
+    unsigned back = 0;
+    unsigned maximum_commands = 0, maximum_tiles = 0;
+    memset(&cache, 0, sizeof(cache));
+    const building_clock_world_selection_result_t result = building_clock_select_world(&world, seed, BUILDING_CLOCK_GENERATOR_VERSION);
     assert(result.status <= BUILDING_CLOCK_WORLD_SELECTION_ACCEPTED_FALLBACK);
     assert(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK);
-    assert(building_clock_simulation_set_time(&simulation, &world, 14U, 37U) == BUILDING_CLOCK_SIMULATION_OK);
-    assert(building_clock_simulation_set_time(&simulation, &world, 14U, 38U) == BUILDING_CLOCK_SIMULATION_OK);
-    for (unsigned frame = 0; frame < 500; frame++) {
+    assert(building_clock_simulation_set_time(&simulation, &world, hour == 0 ? 23U : 14U, minute == 38 ? 37U : 59U) == BUILDING_CLOCK_SIMULATION_OK);
+    assert(building_clock_simulation_set_time(&simulation, &world, hour, minute) == BUILDING_CLOCK_SIMULATION_OK);
+    assert(building_clock_scene_capture(&world, &simulation, &scene) == BUILDING_CLOCK_SCENE_OK);
+    for (unsigned frame = 0; frame < frames; frame++) {
+        previous = scene;
         assert(building_clock_simulation_step(&simulation, &world, 50).processed_ms == 50);
         assert(building_clock_scene_capture(&world, &simulation, &scene) == BUILDING_CLOCK_SCENE_OK);
         original = scene;
         before = simulation;
-        building_clock_surface_t surface;
-        assert(building_clock_surface_init(&surface, first, 480, 480, 480));
-        building_clock_render(&surface, &scene, NULL);
-        assert(building_clock_surface_init(&surface, second, 480, 480, 480));
-        building_clock_render(&surface, &scene, NULL);
-        assert(memcmp(first, second, sizeof(first)) == 0);
+        for (unsigned pose = 0; pose < 2; pose++) {
+            if (pose == 0)
+                building_clock_scene_interpolate(&previous, &original, previous.state.elapsed_ms + 25U, &scene);
+            else
+                scene = original;
+            building_clock_surface_t surface;
+            assert(building_clock_surface_init(&surface, first, 480, 480, 480));
+            building_clock_render(&surface, &scene, NULL);
+            assert(building_clock_surface_init(&surface, buffers[back], 480, 480, 480));
+            const building_clock_render_stats_t stats = building_clock_render_incremental(&surface, buffers[back ^ 1U], &scene, &cache);
+#ifdef BUILDING_CLOCK_RENDER_EXPECT_OVERFLOW
+            assert(stats.full_redraw);
+#else
+            assert(!stats.full_redraw);
+#endif
+            if (stats.commands > maximum_commands)
+                maximum_commands = stats.commands;
+            if (stats.dirty_tiles > maximum_tiles)
+                maximum_tiles = stats.dirty_tiles;
+            assert(memcmp(first, buffers[back], sizeof(first)) == 0);
+            back ^= 1U;
+            /* An identical next frame must still synchronize the old back buffer,
+             * then produce no damage. This also covers a skipped LCD submission. */
+            assert(building_clock_surface_init(&surface, buffers[back], 480, 480, 480));
+            const building_clock_render_stats_t repeated = building_clock_render_incremental(&surface, buffers[back ^ 1U], &scene, &cache);
+            assert(repeated.dirty_tiles == (stats.full_redraw ? BUILDING_CLOCK_RENDER_TILE_COUNT : 0U));
+            assert(memcmp(first, buffers[back], sizeof(first)) == 0);
+            back ^= 1U;
+        }
         assert(memcmp(&scene, &original, sizeof(scene)) == 0);
         assert(memcmp(&simulation, &before, sizeof(simulation)) == 0);
     }
+    printf("Incremental oracle: maximum commands=%u tiles=%u cache=%zu bytes\n", maximum_commands, maximum_tiles, sizeof(cache));
 }
 
 static int compare_captures(const char* before, const char* after) {
@@ -114,7 +144,15 @@ int main(int argc, char** argv) {
     }
     check_lines();
     check_clip_and_stride();
-    check_scene();
+    check_scene(UINT64_C(0x6a09e667f3bcc909), 14, 38, 500);
+    if (argc == 2 && strcmp(argv[1], "--batch") == 0) {
+        const uint64_t seeds[] = {UINT64_C(0x2827ef2c6643fe98), UINT64_C(0x44b05394719c3d48), UINT64_C(0x6a09e667f3bcc909), UINT64_C(0x811f470770313572), UINT64_C(0xa678d9daf251c133)};
+        for (unsigned seed = 0; seed < 5; seed++) {
+            check_scene(seeds[seed], 14, 38, 2000);
+            check_scene(seeds[seed], 15, 0, 3600);
+            check_scene(seeds[seed], 0, 0, 3600);
+        }
+    }
     SDL_Quit();
     puts("RGB565 renderer: SDL line equivalence, clipped/strided bounds, deterministic read-only snapshots passed");
     return 0;

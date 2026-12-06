@@ -47,6 +47,9 @@ typedef struct {
     building_clock_simulation_t simulation;
     building_clock_clock_t clock;
     building_clock_scene_snapshot_t scene;
+    building_clock_scene_snapshot_t previous_scene;
+    bool interpolate;
+    uint64_t presentation_elapsed_ms;
     building_clock_render_overlays_t overlays;
     bool paused;
     bool running;
@@ -97,6 +100,11 @@ static void draw_status(building_clock_surface_t* renderer, const viewer_t* view
 static void render_scene(building_clock_surface_t* renderer, viewer_t* viewer) {
     if (building_clock_scene_capture(&viewer->world, &viewer->simulation, &viewer->scene) != BUILDING_CLOCK_SCENE_OK)
         return;
+    if (viewer->interpolate) {
+        building_clock_scene_snapshot_t presented;
+        building_clock_scene_interpolate(&viewer->previous_scene, &viewer->scene, viewer->presentation_elapsed_ms, &presented);
+        viewer->scene = presented;
+    }
     building_clock_render(renderer, &viewer->scene, &viewer->overlays);
     if (viewer->overlays.status)
         draw_status(renderer, viewer);
@@ -260,6 +268,11 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
     uint32_t remaining = elapsed_ms;
     while (remaining > 0U) {
         uint32_t delta = remaining > BUILDING_CLOCK_SIMULATION_MAX_STEP_MS ? BUILDING_CLOCK_SIMULATION_MAX_STEP_MS : remaining;
+        if (viewer->interpolate) {
+            if (delta > VIEW_STEP_MS)
+                delta = VIEW_STEP_MS;
+            (void)building_clock_scene_capture(&viewer->world, &viewer->simulation, &viewer->previous_scene);
+        }
         if (!viewer->interrupt_done && viewer->interrupt_at_ms > viewer->simulation.state.elapsed_ms && viewer->interrupt_at_ms - viewer->simulation.state.elapsed_ms < delta) {
             delta = (uint32_t)(viewer->interrupt_at_ms - viewer->simulation.state.elapsed_ms);
         }
@@ -385,10 +398,11 @@ static void print_help(const char* program) {
     puts("  --duration-ms N             Screenshot time or sequence duration in simulated ms");
     puts("  --screenshot FILE           Save a headless capture; .png selects PNG, otherwise BMP");
     puts("  --sequence DIR              Save numbered PNG frames to an existing directory");
-    puts("  --sequence-start-ms N       Advance without rendering before capture (multiple of 50)");
     puts("                             animals sequences default to a complete story (240 s cap)");
     puts("                             accident sequences default to 22 simulated seconds");
+    puts("  --sequence-start-ms N       Advance without rendering before capture (multiple of 50)");
     puts("  --frame-ms N                Sequence interval (default 100; positive multiple of 50)");
+    puts("  --interpolate              Render between fixed 50 ms samples; permits any positive frame interval");
     puts("  --all-overlays              Start with all debug overlays enabled");
     puts("  --animation-check           Run character animation checks and exit");
     puts("  --animation-sheet PNG       Save animation sheet and run the checks");
@@ -411,6 +425,7 @@ static void handle_key(viewer_t* viewer, SDL_Surface* surface, SDL_Keycode key) 
     case SDLK_PERIOD:
     case SDLK_RIGHT:
         advance_viewer(viewer, VIEW_STEP_MS);
+        viewer->presentation_elapsed_ms = viewer->simulation.state.elapsed_ms;
         break;
     case SDLK_r:
         (void)reset_viewer(viewer, false);
@@ -786,6 +801,8 @@ int main(int argc, char** argv) {
             sequence_start_ms = (uint32_t)strtoul(argv[++argument], NULL, 0);
         } else if (strcmp(argv[argument], "--frame-ms") == 0 && argument + 1 < argc) {
             frame_ms = (uint32_t)strtoul(argv[++argument], NULL, 0);
+        } else if (strcmp(argv[argument], "--interpolate") == 0) {
+            viewer.interpolate = true;
         } else if (strcmp(argv[argument], "--animation-check") == 0) {
             animation_check = true;
         } else if (strcmp(argv[argument], "--animation-sheet") == 0 && argument + 1 < argc) {
@@ -847,8 +864,8 @@ int main(int argc, char** argv) {
             success = check_animal_story(renderer, &viewer);
         } else if (animation_check) {
             success = check_character_animation(renderer, canvas, &viewer, animation_sheet);
-        } else if (frame_ms == 0U || frame_ms % VIEW_STEP_MS != 0U) {
-            fprintf(stderr, "Sequence interval must be a positive multiple of 50 ms\n");
+        } else if (frame_ms == 0U || (!viewer.interpolate && frame_ms % VIEW_STEP_MS != 0U)) {
+            fprintf(stderr, "Sequence interval must be positive%s\n", viewer.interpolate ? "" : " and a multiple of 50 ms");
             success = false;
         } else {
             advance_viewer(&viewer, sequence_start_ms);
@@ -856,6 +873,7 @@ int main(int argc, char** argv) {
             uint32_t elapsed = 0U;
             unsigned frame = 0U;
             for (;;) {
+                viewer.presentation_elapsed_ms = (uint64_t)sequence_start_ms + elapsed;
                 render_scene(renderer, &viewer);
                 char path[1024];
                 const int length = snprintf(path, sizeof(path), "%s/%06u.png", sequence_directory, frame++);
@@ -866,7 +884,13 @@ int main(int argc, char** argv) {
                 if (elapsed == duration_ms || (viewer.scenario == SCENARIO_ANIMALS && viewer.simulation.state.animals.sequences_completed != 0U))
                     break;
                 const uint32_t delta = duration_ms - elapsed < frame_ms ? duration_ms - elapsed : frame_ms;
-                advance_viewer(&viewer, delta);
+                if (viewer.interpolate) {
+                    const uint64_t target = (uint64_t)sequence_start_ms + elapsed + delta;
+                    while (viewer.simulation.state.elapsed_ms < target)
+                        advance_viewer(&viewer, VIEW_STEP_MS);
+                } else {
+                    advance_viewer(&viewer, delta);
+                }
                 elapsed += delta;
             }
         }
@@ -877,6 +901,7 @@ int main(int argc, char** argv) {
     }
     if (screenshot_path != NULL) {
         advance_viewer(&viewer, duration_ms);
+        viewer.presentation_elapsed_ms = viewer.simulation.state.elapsed_ms;
         render_scene(renderer, &viewer);
         save_screenshot(canvas, screenshot_path);
         building_clock_sdl_surface_destroy(renderer);
@@ -895,6 +920,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     print_controls();
+    viewer.interpolate = true;
     uint32_t previous_ticks = SDL_GetTicks();
     uint32_t accumulated_ms = 0U;
     while (viewer.running) {
@@ -916,6 +942,9 @@ int main(int argc, char** argv) {
                 accumulated_ms -= VIEW_STEP_MS;
             }
         }
+        if (!viewer.paused)
+            viewer.presentation_elapsed_ms =
+                viewer.simulation.state.elapsed_ms >= VIEW_STEP_MS ? viewer.simulation.state.elapsed_ms - VIEW_STEP_MS + accumulated_ms : viewer.simulation.state.elapsed_ms;
         render_scene(renderer, &viewer);
         SDL_Surface* window_surface = SDL_GetWindowSurface(window);
         if (window_surface != NULL) {

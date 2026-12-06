@@ -17,6 +17,11 @@ def summarize(path):
         r"backlog=(\d+)/(\d+)ms late-passes=(\d+) errors=(\d+)", text)]
     memory = [tuple(map(int, row)) for row in re.findall(
         r"internal=(\d+) largest=(\d+) psram=(\d+) stacks\(sim/render\)=(\d+)/(\d+) B", text)]
+    damage = [tuple(map(int, row)) for row in re.findall(
+        r"damage: commands-max=(\d+) tiles\(mean/max\)=(\d+)/(\d+) copied-mean=(\d+) fallbacks=(\d+) unchanged=(\d+)", text)]
+    pacing = [tuple(map(int, row)) for row in re.findall(
+        r"pacing: intervals=(\d+) us\(min/mean/max\)=(\d+)/(\d+)/(\d+) "
+        r"bins\(<20/25/30/40/60/>=60ms\)=(\d+)/(\d+)/(\d+)/(\d+)/(\d+)/(\d+)", text)]
     seeds = re.findall(r"builders: seed=([0-9a-f]+).*?family=(\d+)", text)
     sites = []
     for row in re.findall(r"site: ms=(\d+) clock=([\d:]+) current=([\d:]+) target=([\d:]+) phases=(\d+/\d+/\d+/\d+)", text):
@@ -38,6 +43,16 @@ def summarize(path):
                        "sim_window_mean_ms_range": [min(row[1] for row in sim) / 1000, max(row[1] for row in sim) / 1000],
                        "backlog_max_ms": max(row[5] for row in sim),
                        "late_catchup_passes": max(row[6] for row in sim), "sim_errors": max(row[7] for row in sim)})
+    if damage:
+        result.update({"commands_max": max(row[0] for row in damage),
+                       "dirty_tiles_mean_range": [min(row[1] for row in damage), max(row[1] for row in damage)],
+                       "dirty_tiles_max": max(row[2] for row in damage),
+                       "full_redraw_fallbacks": sum(row[4] for row in damage),
+                       "unchanged_frames_skipped": sum(row[5] for row in damage)})
+    if pacing:
+        result.update({"submission_interval_max_ms": max(row[3] for row in pacing) / 1000,
+                       "submission_interval_bins": {label: sum(row[index + 4] for row in pacing)
+                                                    for index, label in enumerate(["under20", "20to25", "25to30", "30to40", "40to60", "60plus"])}})
     route_failures = re.findall(r"routes-failed=(\d+)", text)
     if route_failures:
         result["route_failures"] = max(map(int, route_failures))

@@ -226,6 +226,51 @@ static void test_recovery_and_passing_snapshot(void) {
     expect_true(memcmp(&simulation, &original, sizeof(simulation)) == 0, "recovery and passing extraction never mutates simulation");
 }
 
+static void test_presentation_interpolation(void) {
+    static building_clock_world_t world;
+    static building_clock_simulation_t simulation;
+    static building_clock_scene_snapshot_t from, to, result, original_from, original_to;
+    make_scene(&world, &simulation);
+    expect_true(building_clock_scene_capture(&world, &simulation, &from) == BUILDING_CLOCK_SCENE_OK, "interpolation fixture captures");
+    from.state.elapsed_ms = 1000U;
+    from.state.workers[0].position = (building_clock_point_t){100, 200};
+    from.worker_presentation_positions[0] = from.state.workers[0].position;
+    from.state.workers[0].state_elapsed_ms = 100U;
+    from.state.loads[0] = (building_clock_load_t){.status = BUILDING_CLOCK_LOAD_CARRIED, .position = {107, 190}, .carrier_worker_id = 0};
+    from.state.falling_section_count = 1U;
+    from.state.falling_sections[0] = (building_clock_falling_section_t){.source_digit_id = 3, .source_section_id = 1, .elapsed_ms = 100};
+    to = from;
+    to.state.elapsed_ms = 1050U;
+    to.state.workers[0].position = (building_clock_point_t){104, 196};
+    to.worker_presentation_positions[0] = to.state.workers[0].position;
+    to.state.workers[0].state_elapsed_ms = 150U;
+    to.state.loads[0].position = (building_clock_point_t){111, 186};
+    to.state.falling_sections[0].elapsed_ms = 150;
+    original_from = from;
+    original_to = to;
+    building_clock_scene_interpolate(&from, &to, 1025U, &result);
+    expect_true(result.state.elapsed_ms == 1025U && result.worker_presentation_positions[0].x == 102 && result.worker_presentation_positions[0].y == 198,
+                "half-quantum worker position lies between authoritative samples");
+    expect_true(result.state.workers[0].state_elapsed_ms == 125 && result.state.loads[0].position.x == 109 && result.state.loads[0].position.y == 188 &&
+                    result.state.falling_sections[0].elapsed_ms == 125,
+                "action, carried material and brick-fall clock advance together");
+    expect_true(memcmp(&from, &original_from, sizeof(from)) == 0 && memcmp(&to, &original_to, sizeof(to)) == 0, "interpolation never mutates authoritative samples");
+    building_clock_scene_interpolate(&from, &to, 999U, &result);
+    expect_true(memcmp(&from, &result, sizeof(result)) == 0, "presentation clamps to the previous sample");
+    building_clock_scene_interpolate(&from, &to, 1050U, &result);
+    expect_true(memcmp(&to, &result, sizeof(result)) == 0, "sample boundary exactly preserves original artwork inputs");
+    building_clock_scene_interpolate(&from, &to, 1100U, &result);
+    expect_true(memcmp(&to, &result, sizeof(result)) == 0, "presentation never predicts beyond known state");
+    to.state.loads[0].carrier_worker_id = 1;
+    to.state.workers[0].incarnation++;
+    to.state.workers[0].current_job_id = 4;
+    to.state.falling_section_count = 0;
+    building_clock_scene_interpolate(&from, &to, 1025U, &result);
+    expect_true(result.state.loads[0].carrier_worker_id == 0 && result.state.loads[0].position.x == 107 && result.state.workers[0].position.x == 100 &&
+                    result.state.workers[0].current_job_id == from.state.workers[0].current_job_id && result.state.falling_section_count == 1,
+                "replacements, handoffs, cancelled jobs and rubble settlement change at the known boundary");
+}
+
 int main(void) {
     test_capture_is_deterministic_and_read_only();
     test_broad_area_worker_spacing();
@@ -234,6 +279,7 @@ int main(void) {
     test_invalid_counts_are_rejected();
     test_temporary_erection_and_site_events();
     test_recovery_and_passing_snapshot();
+    test_presentation_interpolation();
 
     if (failures != 0U) {
         fprintf(stderr, "%u Building Clock scene test(s) failed\n", failures);

@@ -18,6 +18,39 @@ It also compares legacy/new BMP captures after RGB565 conversion:
 SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_render_tests before.bmp after.bmp
 ```
 
+Interactive viewing now interpolates between the same fixed 50 ms simulation
+samples. Artwork stays at integer pixel coordinates. Headless captures retain
+the original exact-step behavior unless `--interpolate` is supplied. For a
+40 FPS diagnostic movie with new halfway poses:
+
+```sh
+mkdir -p build/builders_smooth
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_viewer \
+    --seed 0x6a09e667f3bcc909 --scenario single --interpolate \
+    --frame-ms 25 --duration-ms 80000 --sequence build/builders_smooth
+ffmpeg -framerate 40 -i build/builders_smooth/%06d.png \
+    -c:v libx264 -crf 16 -pix_fmt yuv420p build/builders_smooth.mp4
+```
+
+Firmware defaults to 30 ms presentation (33.3 FPS) with 50 ms of interpolation
+latency. `CONFIG_BUILDERS_RENDER_PERIOD_MS=25` selects a 40 FPS trial; the
+simulation remains at 50 ms in either case. Full redraw remains the desktop
+reference. Firmware uses exact command comparisons and 32-pixel dirty tiles.
+With `--interpolate`, any positive integer frame interval is supported:
+`--frame-ms 30` and FFmpeg `-framerate 1000/30` reproduce the nominal firmware rate.
+The incremental renderer must be called only after the old front is reusable.
+Its persistent cache belongs to presentation and has no simulation ownership.
+
+The extended render oracle checks 93000 distinct sample/intermediate images
+against full redraw over all five families and three rollover scenarios, plus
+an identical next image after each one. The overflow CTest uses sixteen command
+slots to force a correct full-render fallback:
+
+```sh
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_render_tests --batch
+ctest --test-dir build/building_clock_viewer -R 'rgb565' --output-on-failure
+```
+
 Firmware integration and hardware metrics are documented in
 `docs/building_clock_visual_overhaul.md`. Choose Application -> Clock - Builders
 in ESP-IDF menuconfig. Linux controls and screenshot behavior remain unchanged.
@@ -31,6 +64,15 @@ window. These are elapsed wall times, not exclusive CPU utilization or optical
 LCD FPS. Simulation window maxima reset after logging; lifetime maxima do not.
 Reported backlog is the retained remainder *after* draining a simulation pass,
 not the peak lag during a long individual step.
+
+Periodic serial writes run in a separate low-priority task, with a one-record
+nonblocking queue, to avoid diagnostic output stalling animation. `damage:`
+reports command usage, redrawn/copied tiles, full-render fallbacks and skipped
+identical images. `pacing:` measures changed-image submission intervals, not
+optical LCD refresh. Quiet frames can be skipped deliberately; correlate long
+intervals with `unchanged` and frame-budget overruns. `submit` now counts images
+whose actual RGB565 pixels differ from the front buffer. Interpolation latency
+is presentation-only and does not change timestamps or transition safety.
 
 With the ESP-IDF Python environment active and no other serial monitor running:
 
