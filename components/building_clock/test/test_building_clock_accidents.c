@@ -272,6 +272,57 @@ static void exact_impact_and_fates(void) {
     puts("Impact switches body to splash at the exact millisecond; automatic fates cover heaven and hell");
 }
 
+static void drunken_risk(void) {
+    assert(fixture(UINT64_C(0x6a09e667f3bcc909), BUILDING_CLOCK_AFTERLIFE_HEAVEN));
+    building_clock_simulation_t base = initial;
+    base.state.workers[0] = initial.state.workers[simulation.state.accident.worker_id];
+    base.state.worker_count = 2U;
+    base.state.workers[1] = base.state.workers[0];
+    base.accident_interval_ms = 900000U;
+    base.state.accident.next_start_ms = 100000U;
+    base.state.elapsed_ms = 1000U;
+    for (unsigned drunk = 0U; drunk <= 2U; drunk++) {
+        simulation = base;
+        for (unsigned id = 0U; id < drunk; id++)
+            simulation.state.workers[id].drunk_until_ms = 10000U;
+        building_clock_accidents_step(&simulation, &world, 50U);
+        assert(simulation.state.accident.next_start_ms == 100000U - 25U * drunk);
+        assert(simulation.state.accident.phase == BUILDING_CLOCK_ACCIDENT_IDLE);
+    }
+    unsigned chosen_drunk = 0U;
+    for (unsigned seed = 0U; seed < 1000U; seed++) {
+        simulation = base;
+        simulation.state.workers[0].drunk_until_ms = 10000U;
+        simulation.state.accident.next_start_ms = 0U;
+        building_clock_random_init(&simulation.accident_random, seed);
+        building_clock_random_t expected = simulation.accident_random;
+        const uint8_t owner = building_clock_random_bounded(&expected, 3U) < 2U ? 0U : 1U;
+        replay = simulation;
+        building_clock_accidents_step(&simulation, &world, 50U);
+        building_clock_accidents_step(&replay, &world, 50U);
+        assert(memcmp(&simulation, &replay, sizeof(simulation)) == 0);
+        assert(simulation.state.accident.phase == BUILDING_CLOCK_ACCIDENT_APPROACH);
+        assert(simulation.state.accident.worker_id == owner);
+        chosen_drunk += owner == 0U ? 1U : 0U;
+    }
+    simulation = base;
+    simulation.state.workers[0].drunk_until_ms = 10000U;
+    simulation.accident_interval_ms = 0U;
+    building_clock_accidents_step(&simulation, &world, 50U);
+    assert(simulation.state.accident.next_start_ms == base.state.accident.next_start_ms);
+    printf("Drunken risk: exposure 1/1.5/2x for 0/1/2 of two eligible workers; 2:1 weighted selection %u/1000; disabled stays disabled\n", chosen_drunk);
+    for (unsigned drunk = 0U; drunk < 2U; drunk++) {
+        simulation = base;
+        simulation.state.accident.next_start_ms = UINT64_MAX;
+        simulation.state.workers[0].drunk_until_ms = drunk != 0U ? 10000U : 0U;
+        const clock_t start = clock();
+        for (unsigned tick = 0U; tick < 100000U; tick++)
+            building_clock_accidents_step(&simulation, &world, 50U);
+        printf("Automatic risk check host CPU (%s): %.3f us/update (two geometrically eligible workers, not ESP32 timing)\n", drunk != 0U ? "drunken" : "sober",
+               (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 100000.0);
+    }
+}
+
 static void benchmark(void) {
     assert(fixture(UINT64_C(0x6a09e667f3bcc909), BUILDING_CLOCK_AFTERLIFE_HEAVEN));
     const building_clock_simulation_t active = simulation;
@@ -307,6 +358,7 @@ int main(void) {
     batch();
     repeated_and_rollover();
     exact_impact_and_fates();
+    drunken_risk();
     benchmark();
     printf("Sizes: worker=%zu accident=%zu state=%zu simulation=%zu snapshot=%zu; no particle state\n", sizeof(building_clock_worker_t), sizeof(building_clock_accident_t),
            sizeof(building_clock_simulation_state_t), sizeof(building_clock_simulation_t), sizeof(building_clock_scene_snapshot_t));

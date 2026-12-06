@@ -798,9 +798,41 @@ static inline building_clock_point_t held_bottle_position(uint32_t ms) {
     return (building_clock_point_t){(int16_t)x, (int16_t)y};
 }
 
+static inline building_clock_point_t forward_bottle_position(uint32_t ms, unsigned style) {
+    if (ms < BUILDING_CLOCK_BOTTLE_THROW_START_MS)
+        return held_bottle_position(ms);
+    /* A compact backswing followed by a quick forward flick. Study variants
+     * change only the nearby gesture, never the character's arm length. */
+    const int back = 1 + (int)(style % 3U);
+    const int height = 18 + (int)(style / 3U);
+    const uint32_t swing = BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS;
+    if (ms < swing) {
+        const int t = (int)(ms - BUILDING_CLOCK_BOTTLE_THROW_START_MS);
+        return (building_clock_point_t){(int16_t)(6 - t * (6 + back) / (int)BUILDING_CLOCK_BOTTLE_WINDUP_MS), (int16_t)(-6 - t * (height - 6) / (int)BUILDING_CLOCK_BOTTLE_WINDUP_MS)};
+    }
+    const int t = (int)(ms - swing);
+    return (building_clock_point_t){(int16_t)(-back + t * (10 + back) / (int)BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS),
+                                    (int16_t)(-height + t * (height - 17) / (int)BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS)};
+}
+
+static inline break_pose_t forward_throw_pose(uint32_t ms) {
+    if (ms < BUILDING_CLOCK_BOTTLE_THROW_START_MS)
+        return break_pose(BUILDING_CLOCK_WORKER_DRINK, ms);
+    const break_pose_t low = {6, -6, 5, -6}, back = {-3, -9, -1, -8}, release = {7, -11, 5, -10};
+    const uint32_t swing = BUILDING_CLOCK_BOTTLE_THROW_START_MS + BUILDING_CLOCK_BOTTLE_WINDUP_MS;
+    if (ms < swing)
+        return blend_break_pose(low, back, ms - BUILDING_CLOCK_BOTTLE_THROW_START_MS, BUILDING_CLOCK_BOTTLE_WINDUP_MS);
+    if (ms < BUILDING_CLOCK_BOTTLE_RELEASE_MS)
+        return blend_break_pose(back, release, ms - swing, BUILDING_CLOCK_BOTTLE_RELEASE_SWING_MS);
+    if (ms < BUILDING_CLOCK_BOTTLE_RELEASE_MS + 450U)
+        return blend_break_pose(release, low, ms - BUILDING_CLOCK_BOTTLE_RELEASE_MS, 450U);
+    return low;
+}
+
 static inline building_clock_point_t tossed_bottle_position(building_clock_point_t origin, int direction, uint32_t ms) {
-    /* A small over-the-shoulder throw, followed by gravity. Inputs are bounded
-     * to 0..1400 ms, so all products fit signed 32-bit arithmetic. */
+    /* A small ballistic throw, followed by gravity. Inputs are bounded
+     * to 1600 ms, enough to leave the bottom even from the world's top. */
+    _Static_assert(BUILDING_CLOCK_BOTTLE_FLIGHT_MS <= 2000U, "Recheck signed gravity arithmetic if extending the flight");
     const int t = (int)ms;
     return (building_clock_point_t){(int16_t)(origin.x - direction * (10 + t * 40 / 1000)), (int16_t)(origin.y - 17 + (t * t * 300 - t * 90000) / 1000000)};
 }
@@ -813,7 +845,7 @@ typedef struct {
 } bottle_landing_t;
 
 static inline bottle_landing_t tossed_bottle_landing(const building_clock_world_t* world, building_clock_point_t origin, int direction) {
-    bottle_landing_t landing = {.elapsed_ms = 1400U};
+    bottle_landing_t landing = {.elapsed_ms = BUILDING_CLOCK_BOTTLE_FLIGHT_MS};
     for (uint8_t id = 0U; id < world->platform_count; id++) {
         const building_clock_platform_t* platform = &world->platforms[id];
         /* After the 150 ms apex the path is monotonic. At most eleven cheap
@@ -887,7 +919,7 @@ static inline void draw_bottle_smash(building_clock_surface_t* renderer, buildin
 static inline void draw_bottle_throws(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene) {
     for (uint8_t id = 0U; id < scene->state.worker_count; id++) {
         const building_clock_bottle_throw_t* bottle = &scene->state.bottle_throws[id];
-        if (bottle->direction == 0 || scene->state.elapsed_ms < bottle->elapsed_ms || scene->state.elapsed_ms - bottle->elapsed_ms >= 1400U + 750U)
+        if (bottle->direction == 0 || scene->state.elapsed_ms < bottle->elapsed_ms || scene->state.elapsed_ms - bottle->elapsed_ms >= BUILDING_CLOCK_BOTTLE_FLIGHT_MS + 750U)
             continue;
         const uint32_t age = (uint32_t)(scene->state.elapsed_ms - bottle->elapsed_ms);
         const bottle_landing_t landing = tossed_bottle_landing(scene->world, bottle->origin, bottle->direction);
@@ -1258,7 +1290,7 @@ static inline void draw_animals(building_clock_surface_t* renderer, const buildi
     draw_mouse(renderer, s);
 }
 
-static inline void draw_break_props(building_clock_surface_t* renderer, const building_clock_worker_t* worker, int x, int y, int direction, break_pose_t pose) {
+static inline void draw_break_props(building_clock_surface_t* renderer, const building_clock_worker_t* worker, int x, int y, int direction, break_pose_t pose, unsigned study) {
     const uint32_t ms = break_elapsed_ms(worker);
     if (worker->state == BUILDING_CLOCK_WORKER_SMOKE) {
         const bool inhaling = (ms >= 650U && ms < 1050U) || (ms >= 2400U && ms < 2800U);
@@ -1284,7 +1316,7 @@ static inline void draw_break_props(building_clock_surface_t* renderer, const bu
         }
     } else if (ms < BUILDING_CLOCK_BOTTLE_RELEASE_MS) {
         const bool pouring = ms >= 500U && ms < 1400U;
-        const building_clock_point_t bottle = held_bottle_position(ms);
+        const building_clock_point_t bottle = worker->throw_forward ? forward_bottle_position(ms, study) : held_bottle_position(ms);
         draw_bottle(renderer, x + direction * bottle.x, y + bottle.y, pouring ? 3U : 0U, direction);
         if (pouring) {
             /* Four separate drops advance from the neck into the mouth.
@@ -1298,7 +1330,7 @@ static inline void draw_break_props(building_clock_surface_t* renderer, const bu
 }
 
 /* Design zero is the unchanged game worker; others are contact-sheet studies. */
-static inline void draw_worker_design(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id, unsigned design) {
+static inline void draw_worker_study(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id, unsigned design, unsigned study) {
     static const int stride[8] = {-3, -2, 0, 2, 3, 2, 0, -2};
     static const building_clock_draw_color_t uniforms[3] = {{92, 104, 191, 255}, {74, 143, 151, 255}, {139, 88, 136, 255}};
     static const building_clock_draw_color_t coats[5] = {{73, 106, 166, 255}, {118, 143, 118, 255}, {77, 84, 137, 255}, {111, 137, 127, 255}, {130, 100, 153, 255}};
@@ -1309,12 +1341,13 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
         return;
     const building_clock_job_t* job = worker->current_job_id < BUILDING_CLOCK_MAX_JOBS ? &scene->state.jobs[worker->current_job_id] : NULL;
     const unsigned frame = worker_frame(scene, worker, worker_id);
-    const int x = scene->worker_presentation_positions[worker_id].x, y = scene->worker_presentation_positions[worker_id].y;
+    int x = scene->worker_presentation_positions[worker_id].x;
+    const int y = scene->worker_presentation_positions[worker_id].y;
     const int direction = worker->facing == BUILDING_CLOCK_FACING_LEFT ? -1 : 1;
     const bool bottle_break = worker->state == BUILDING_CLOCK_WORKER_DRINK && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE;
     const bool smoking = worker->state == BUILDING_CLOCK_WORKER_SMOKE;
     const uint32_t break_ms = break_elapsed_ms(worker);
-    const break_pose_t break_gesture = bottle_break || smoking ? break_pose(worker->state, break_ms) : (break_pose_t){0};
+    const break_pose_t break_gesture = bottle_break && worker->throw_forward ? forward_throw_pose(break_ms) : bottle_break || smoking ? break_pose(worker->state, break_ms) : (break_pose_t){0};
     const bool head_tilt = bottle_break && break_ms >= 500U && break_ms < 1400U;
     const bool climbing = worker->state == BUILDING_CLOCK_WORKER_CLIMB;
     const bool moving = worker->state == BUILDING_CLOCK_WORKER_WALK || worker->state == BUILDING_CLOCK_WORKER_PUSH ||
@@ -1322,6 +1355,14 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
     const bool sitting = worker->state == BUILDING_CLOCK_WORKER_REST;
     const bool clearing = worker->state == BUILDING_CLOCK_WORKER_CLEAR_DEBRIS;
     const bool carrying = worker->carried_load_id < BUILDING_CLOCK_MAX_LOADS || worker->carried_debris_id < BUILDING_CLOCK_MAX_DEBRIS_PIECES;
+    /* Feet remain on the real surface. The upper body sways a few logical
+     * pixels; graph position, carried cargo and movement speed do not change. */
+    const bool drunken_walk = worker->drunk_until_ms > scene->state.elapsed_ms && worker->state == BUILDING_CLOCK_WORKER_WALK && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE;
+    static const int8_t sway[12] = {0, 1, 2, 2, 1, 0, -1, -2, -2, -1, 0, 0};
+    static const uint8_t tempos[8] = {110, 140, 100, 160, 120, 130, 180, 90};
+    const unsigned wobble_frame = drunken_walk ? (unsigned)((scene->state.elapsed_ms / tempos[study % 8U] + worker_id * 3U) % 12U) : 0U;
+    const int sway_x = drunken_walk ? sway[wobble_frame] * (study == 2U || study == 5U ? 2 : 1) : 0;
+    x += sway_x;
     const bool crane_loading = job != NULL && job->kind == BUILDING_CLOCK_JOB_OPERATE_CRANE && carrying;
     const int crouch = sitting ? 5
                        : (clearing || crane_loading || (worker->site_activity == BUILDING_CLOCK_UPKEEP_TIGHTEN && worker->site_phase == BUILDING_CLOCK_UPKEEP_WORK) ||
@@ -1329,7 +1370,7 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
                                frame < 4U
                            ? 3
                            : 0;
-    const int head_y = y - 16 + crouch;
+    const int head_y = y - 16 + crouch + (drunken_walk && (study == 3U || study == 6U) && wobble_frame < 3U ? 1 : 0);
     const building_clock_draw_color_t uniform = design == 0U ? uniforms[worker_id % 3U] : coats[design - 1U];
     const building_clock_draw_color_t helmet = design == 0U ? worker_id == 0U ? COLOR_WORKER : COLOR_LADDER : hats[design - 1U];
     const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : skins[design - 1U];
@@ -1418,10 +1459,11 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
     fill_rect(renderer, x, y - 6 + crouch, 2, 2, COLOR_STEEL_DARK);
     const int leg = moving && !climbing ? stride[frame] : 1;
     const int foot_y = climbing ? (frame < 4U ? -3 : 0) : 0;
-    draw_limb(renderer, x - 1, y - 5 + crouch, x - leg - (sitting ? 3 : 0), y + foot_y, uniform);
-    draw_limb(renderer, x + 1, y - 5 + crouch, x + leg + (sitting ? 3 : 0), y + (climbing ? -3 - foot_y : 0), uniform);
-    fill_rect(renderer, x - leg - 1 - (sitting ? 3 : 0), y + foot_y, 4, 2, COLOR_BOOTS);
-    fill_rect(renderer, x + leg - 1 + (sitting ? 3 : 0), y + (climbing ? -3 - foot_y : 0), 4, 2, COLOR_BOOTS);
+    const int feet_x = x - sway_x;
+    draw_limb(renderer, x - 1, y - 5 + crouch, feet_x - leg - (sitting ? 3 : 0), y + foot_y, uniform);
+    draw_limb(renderer, x + 1, y - 5 + crouch, feet_x + leg + (sitting ? 3 : 0), y + (climbing ? -3 - foot_y : 0), uniform);
+    fill_rect(renderer, feet_x - leg - 1 - (sitting ? 3 : 0), y + foot_y, 4, 2, COLOR_BOOTS);
+    fill_rect(renderer, feet_x + leg - 1 + (sitting ? 3 : 0), y + (climbing ? -3 - foot_y : 0), 4, 2, COLOR_BOOTS);
     int left_x = x - 5, left_y = y - 6 + crouch, right_x = x + 5, right_y = y - 6 + crouch;
     if (climbing) {
         left_y = y - (frame < 4U ? 14 : 7);
@@ -1591,6 +1633,17 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
     } else if (moving) {
         left_x -= stride[frame];
         right_x += stride[frame];
+        if (drunken_walk) {
+            /* A balancing gesture rather than stretched limbs or hiccup icons. */
+            left_x -= sway_x > 0 ? 1 : 0;
+            right_x += sway_x < 0 ? 1 : 0;
+            left_y -= sway_x > 0 ? 2 : 0;
+            right_y -= sway_x < 0 ? 2 : 0;
+            if (study == 4U || study == 7U) {
+                left_y -= 2;
+                right_y -= 2;
+            }
+        }
     }
     if (worker->passing_side != 0 && !carrying) {
         /* Turn a shoulder and acknowledge the colleague instead of two full
@@ -1617,7 +1670,7 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
     fill_rect(renderer, left_x, left_y, 2, 2, skin);
     fill_rect(renderer, right_x, right_y, 2, 2, skin);
     if (bottle_break || smoking)
-        draw_break_props(renderer, worker, x, y, direction, break_gesture);
+        draw_break_props(renderer, worker, x, y, direction, break_gesture, study);
     if (carrying && !climbing) {
         fill_rect(renderer, x - 5, y - 5, 11, 2, COLOR_ROPE);
         fill_rect(renderer, x - 5, y - 9, 1, 4, COLOR_ROPE);
@@ -1639,6 +1692,10 @@ static inline void draw_worker_design(building_clock_surface_t* renderer, const 
         (void)snprintf(label, sizeof(label), "%u", worker_id);
         draw_text(renderer, x + 7, y - 20, 1, COLOR_WORKER, label);
     }
+}
+
+static inline void draw_worker_design(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id, unsigned design) {
+    draw_worker_study(renderer, scene, worker_id, show_id, design, 0U);
 }
 
 static inline void draw_worker(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, uint8_t worker_id, bool show_id) {

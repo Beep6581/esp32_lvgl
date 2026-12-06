@@ -2243,7 +2243,23 @@ static void advance_worker(building_clock_simulation_t* simulation, const buildi
                     BUILDING_CLOCK_WORKER_SMOKE,
                     BUILDING_CLOCK_WORKER_REST,
                 };
-                worker->state = activities[(worker_id + worker->behavior_timer_ms / 4000U) % 4U];
+                const uint32_t slot = worker->behavior_timer_ms / 4000U;
+                worker->state = activities[(worker_id + slot) % 4U];
+                /* Look around at natural pauses, never halfway through a sip
+                 * or throw. No extra random consumption affects job choices. */
+                const uint32_t turn_ms = slot * 4000U + (slot == 0U ? 1000U : 0U);
+                if ((previous_behavior_ms < turn_ms && worker->behavior_timer_ms >= turn_ms) || previous_behavior_ms / 4000U != slot) {
+                    if (worker->state == BUILDING_CLOCK_WORKER_DRINK) {
+                        worker->skip_bottle_break = (worker->bottle_break_count++ & 1U) != 0U;
+                    }
+                    worker->facing = ((slot / 2U + worker_id) & 1U) != 0U ? BUILDING_CLOCK_FACING_LEFT : BUILDING_CLOCK_FACING_RIGHT;
+                    worker->throw_forward = ((worker->bottle_break_count / 2U + worker_id) & 1U) != 0U;
+                }
+                if (worker->state == BUILDING_CLOCK_WORKER_DRINK && worker->skip_bottle_break)
+                    worker->state = BUILDING_CLOCK_WORKER_WATCH;
+                const uint32_t glance_ms = slot * 4000U + 2600U;
+                if (previous_behavior_ms < glance_ms && worker->behavior_timer_ms >= glance_ms)
+                    worker->facing = worker->facing == BUILDING_CLOCK_FACING_LEFT ? BUILDING_CLOCK_FACING_RIGHT : BUILDING_CLOCK_FACING_LEFT;
                 worker->action_phase = (uint8_t)((worker->behavior_timer_ms / 300U) % 4U);
                 if (worker->state == BUILDING_CLOCK_WORKER_DRINK) {
                     const uint32_t slot_start = previous_behavior_ms / 4000U * 4000U;
@@ -2255,8 +2271,9 @@ static void advance_worker(building_clock_simulation_t* simulation, const buildi
                         simulation->state.bottle_throws[worker_id] = (building_clock_bottle_throw_t){
                             .elapsed_ms = simulation->state.elapsed_ms - (worker->behavior_timer_ms - release_ms),
                             .origin = worker->position,
-                            .direction = worker->facing == BUILDING_CLOCK_FACING_LEFT ? -1 : 1,
+                            .direction = (int8_t)((worker->facing == BUILDING_CLOCK_FACING_LEFT ? -1 : 1) * (worker->throw_forward ? -1 : 1)),
                         };
+                        worker->drunk_until_ms = simulation->state.bottle_throws[worker_id].elapsed_ms + BUILDING_CLOCK_DRUNK_MS;
                     }
                 }
             }

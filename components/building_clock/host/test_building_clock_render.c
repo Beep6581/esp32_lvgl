@@ -73,6 +73,7 @@ static void check_scene(uint64_t seed, uint8_t hour, uint8_t minute, unsigned fr
     assert(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK);
     assert(building_clock_simulation_set_time(&simulation, &world, hour == 0 ? 23U : 14U, minute == 38 ? 37U : 59U) == BUILDING_CLOCK_SIMULATION_OK);
     assert(building_clock_simulation_set_time(&simulation, &world, hour, minute) == BUILDING_CLOCK_SIMULATION_OK);
+    simulation.state.workers[0].drunk_until_ms = 3000U; /* Include swaying motion and its exact expiry in the damage oracle. */
     assert(building_clock_scene_capture(&world, &simulation, &scene) == BUILDING_CLOCK_SCENE_OK);
     for (unsigned frame = 0; frame < frames; frame++) {
         previous = scene;

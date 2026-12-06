@@ -608,7 +608,7 @@ limitations. `--animation-check` runs the same checks without writing a sheet.
 
 Smoking now has two hand-to-mouth draws, a red ember and six rising/fading smoke
 puffs. Bottle breaks raise and tilt the bottle, tip the head back, show a short
-pour, then throw the bottle over the shoulder. Normal-size arms gesture without
+pour, then throw the bottle forward or over the shoulder. Normal-size arms gesture without
 stretching to meet the bottle. Its body retains its thickness through eight
 rotation poses. The bottle and tip are dark green, the label blue and the four
 moving liquid pixels red. It
@@ -620,6 +620,35 @@ Useful work can interrupt any pose; an already released bottle finishes its
 fall/ground roll independently. The simulation records one fixed 16-byte
 release origin/time/direction per worker (144 bytes total), with no particle
 objects or physics updates. Replay/reset clears that history.
+
+Alternate bottle/tea opportunities now become non-drinking activities. Bottle
+break counters survive job interruptions; tea is non-alcoholic. After a bottle
+release, the worker has eight seconds of restrained upper-body sway when walking
+on a platform, without changing speed or ladder/rope movement. Safe automatic
+accident exposure has double weight during this period, retaining the existing
+construction/evacuation exclusions. Standing workers can look around after the
+throw; the discarded bottle retains its captured direction. The 1600 ms flight
+horizon covers every in-world lower floor before the bottle exits the display.
+
+Eight-row native-pixel/4x animation studies (both facings, separated to avoid overlap):
+
+```sh
+mkdir -p build/drinking_review/studies
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_break_animation_tests \
+    --drinking-studies build/drinking_review/studies
+ffmpeg -framerate 20 -i build/drinking_review/studies/throw_%03d.png \
+    -filter_complex 'split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none' \
+    -loop 0 build/drinking_review/forward_throws_rows.gif
+ffmpeg -framerate 20 -i build/drinking_review/studies/wobble_%03d.png \
+    -filter_complex 'split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none' \
+    -loop 0 build/drinking_review/drunken_walks_rows.gif
+SDL_VIDEODRIVER=dummy build/building_clock_viewer/building_clock_break_animation_tests --natural-breaks
+```
+
+Throw row A is the accepted backward reference; B-H study forward gestures.
+Walk row A is the initial restrained sway; B-H are alternatives. These study
+variants are presentation-only parameters, not extra worker types or simulation
+states. The natural-break diagnostic runs three stable minutes in each family.
 
 Native 480x480 synthetic sequences and a draw-cost measurement can be reproduced
 with the test executable (the four-worker fixture includes both facing directions

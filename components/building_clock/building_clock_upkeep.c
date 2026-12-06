@@ -113,7 +113,7 @@ bool building_clock_upkeep_start(building_clock_simulation_t* simulation, const 
         const uint8_t choice = (uint8_t)(station->rounds_completed % 7U);
         /* Most rounds are useful. A short shared plan review or tea break is
          * an occasional destination, not the fallback pose of the whole crew. */
-        uint8_t kind = choice == 3U ? BUILDING_CLOCK_UPKEEP_PLAN : choice == 6U ? BUILDING_CLOCK_UPKEEP_TEA : BUILDING_CLOCK_UPKEEP_CHECK_TOOLS;
+        uint8_t kind = choice == 3U ? BUILDING_CLOCK_UPKEEP_PLAN : choice == 6U && (station->rounds_completed / 7U) % 2U == 0U ? BUILDING_CLOCK_UPKEEP_TEA : BUILDING_CLOCK_UPKEEP_CHECK_TOOLS;
         if (choice < 3U) {
             kind = station->dust_mask != 0U ? BUILDING_CLOCK_UPKEEP_SWEEP : station->loose_joint != 0U ? BUILDING_CLOCK_UPKEEP_TIGHTEN : BUILDING_CLOCK_UPKEEP_CHECK_TOOLS;
         }

@@ -97,6 +97,41 @@ static bool worker_occupancy_is_consistent(const building_clock_world_t* world, 
     return true;
 }
 
+static void test_drinking_opportunities(void) {
+    building_clock_world_t world;
+    initialize_world(&world, 2U);
+    add_spawn(&world, 0U);
+    add_spawn(&world, 1U);
+    building_clock_simulation_t s;
+    expect_true(building_clock_simulation_init(&s, &world, 2U) == BUILDING_CLOCK_SIMULATION_OK, "bottle fixture initializes");
+    s.state.clock_initialized = true;
+    /* No platforms/upkeep in this fixture: isolate the fallback break policy. */
+    unsigned releases = 0U, forward = 0U;
+    for (unsigned round = 0U; round < 8U; round++) {
+        s.state.workers[1].behavior_timer_ms = 950U;
+        s.state.workers[1].state = BUILDING_CLOCK_WORKER_IDLE;
+        const building_clock_bottle_throw_t before = s.state.bottle_throws[1];
+        building_clock_simulation_t replay = s;
+        for (unsigned step = 0U; step < 40U; step++) {
+            const building_clock_facing_t facing = s.state.workers[1].facing;
+            const uint32_t previous = s.state.workers[1].behavior_timer_ms;
+            (void)building_clock_simulation_step(&s, &world, 50U);
+            (void)building_clock_simulation_step(&replay, &world, 50U);
+            expect_true(memcmp(&s, &replay, sizeof(s)) == 0, "break choices, throws and drunken status replay identically");
+            if (previous < 2600U && s.state.workers[1].behavior_timer_ms >= 2600U)
+                expect_true(facing != s.state.workers[1].facing, "standing worker looks around after the bottle has left the hand");
+        }
+        const bool released = memcmp(&before, &s.state.bottle_throws[1], sizeof(before)) != 0;
+        expect_true(released == ((round & 1U) == 0U), "exactly alternate bottle opportunities become non-drinking breaks, including interrupted slot resets");
+        if (released) {
+            releases++;
+            forward += s.state.workers[1].throw_forward ? 1U : 0U;
+            expect_true(s.state.workers[1].drunk_until_ms == s.state.bottle_throws[1].elapsed_ms + BUILDING_CLOCK_DRUNK_MS, "drunken after-effect has a fixed simulation-time expiry");
+        }
+    }
+    expect_true(releases == 4U && forward == 2U, "eight opportunities yield four drinks, split between forward and backward throws");
+}
+
 static void test_break_spacing_and_cart_interruption(void) {
     building_clock_world_t world;
     initialize_world(&world, 2U);
@@ -718,6 +753,7 @@ static void test_long_run(void) {
 }
 
 int main(void) {
+    test_drinking_opportunities();
     test_break_spacing_and_cart_interruption();
     test_loaded_cart_delivery();
     test_optional_rope_tending();

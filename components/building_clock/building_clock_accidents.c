@@ -90,10 +90,12 @@ building_clock_point_t building_clock_accident_fall_position(const building_cloc
     return p;
 }
 
-bool building_clock_accidents_trigger(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate) {
+static bool trigger_worker(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate, uint8_t selected, bool probe) {
     if (s == NULL || world == NULL || fate > BUILDING_CLOCK_AFTERLIFE_HELL || s->state.accident.phase != BUILDING_CLOCK_ACCIDENT_IDLE || critical_work(s))
         return false;
     for (uint8_t worker = 0U; worker < s->state.worker_count; worker++) {
+        if (selected != BUILDING_CLOCK_INVALID_ID && worker != selected)
+            continue;
         if (!free_worker(s, worker))
             continue;
         building_clock_worker_t* w = &s->state.workers[worker];
@@ -117,6 +119,8 @@ bool building_clock_accidents_trigger(building_clock_simulation_t* s, const buil
                 }
                 if (landing - p->surface_y < 48 || landing >= world->date_band.y || !safe_column(world, x, p->surface_y, landing))
                     continue;
+                if (probe)
+                    return true; /* Read-only opportunity check, including geometry. */
                 building_clock_accident_t* a = &s->state.accident;
                 const uint32_t started = a->started + 1U, deaths = a->deaths, replacements = a->replacements, aborted = a->aborted;
                 memset(a, 0, sizeof(*a));
@@ -167,6 +171,59 @@ bool building_clock_accidents_trigger(building_clock_simulation_t* s, const buil
         }
     }
     return false;
+}
+
+bool building_clock_accidents_trigger(building_clock_simulation_t* s, const building_clock_world_t* world, building_clock_afterlife_t fate) {
+    return trigger_worker(s, world, fate, BUILDING_CLOCK_INVALID_ID, false);
+}
+
+static void automatic_accident(building_clock_simulation_t* s, const building_clock_world_t* world, uint32_t delta) {
+    building_clock_accident_t* a = &s->state.accident;
+    bool drunken_opportunity = false;
+    for (uint8_t id = 0U; id < s->state.worker_count; id++)
+        drunken_opportunity |= s->state.workers[id].drunk_until_ms > s->state.elapsed_ms && free_worker(s, id);
+    if (!drunken_opportunity && s->state.elapsed_ms < a->next_start_ms)
+        return;
+    if (critical_work(s)) {
+        if (s->state.elapsed_ms >= a->next_start_ms)
+            a->next_start_ms = s->state.elapsed_ms + 1000U;
+        return;
+    }
+    uint16_t eligible = 0U;
+    unsigned count = 0U, drunk = 0U;
+    for (uint8_t id = 0U; id < s->state.worker_count; id++) {
+        if (trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, true)) {
+            eligible |= (uint16_t)(1U << id);
+            count++;
+            drunk += s->state.workers[id].drunk_until_ms > s->state.elapsed_ms ? 1U : 0U;
+        }
+    }
+    /* A sober opportunity has weight one, a drunken one two. Advance the
+     * existing rare-event clock by total exposure, then choose by those same
+     * weights: each applicable drunk worker gets twice the sober risk, without
+     * adding an unsafe per-frame fall or changing the configured base rate. */
+    if (count != 0U && drunk != 0U && a->next_start_ms > s->state.elapsed_ms) {
+        const uint64_t extra = a->risk_fraction + (uint64_t)delta * drunk * 65536U / count;
+        a->risk_fraction = (uint16_t)(extra % 65536U);
+        const uint64_t credit = extra / 65536U, left = a->next_start_ms - s->state.elapsed_ms;
+        a->next_start_ms -= credit < left ? credit : left;
+    }
+    if (s->state.elapsed_ms < a->next_start_ms)
+        return;
+    if (count != 0U) {
+        uint32_t choice = building_clock_random_bounded(&s->accident_random, count + drunk);
+        for (uint8_t id = 0U; id < s->state.worker_count; id++) {
+            if ((eligible & (uint16_t)(1U << id)) == 0U)
+                continue;
+            const uint32_t weight = s->state.workers[id].drunk_until_ms > s->state.elapsed_ms ? 2U : 1U;
+            if (choice < weight) {
+                (void)trigger_worker(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO, id, false);
+                return;
+            }
+            choice -= weight;
+        }
+    }
+    a->next_start_ms = s->state.elapsed_ms + 1000U;
 }
 
 bool building_clock_accident_particle(const building_clock_accident_t* a, unsigned index, uint32_t age, building_clock_point_t* p) {
@@ -247,6 +304,7 @@ static void enter_replacement(building_clock_simulation_t* s, const building_clo
         a->entry_elapsed_ms = 0U;
         w->presence = BUILDING_CLOCK_WORKER_ENTERING;
         w->incarnation++;
+        w->drunk_until_ms = 0U;
         w->current_node_id = best;
         w->behavior_timer_ms = w->state_elapsed_ms = 0U;
         w->state = BUILDING_CLOCK_WORKER_WALK;
@@ -286,8 +344,8 @@ static void enter_replacement(building_clock_simulation_t* s, const building_clo
 void building_clock_accidents_step(building_clock_simulation_t* s, const building_clock_world_t* world, uint32_t delta) {
     building_clock_accident_t* a = &s->state.accident;
     if (a->phase == BUILDING_CLOCK_ACCIDENT_IDLE) {
-        if (s->accident_interval_ms != 0U && s->state.elapsed_ms >= a->next_start_ms && !building_clock_accidents_trigger(s, world, BUILDING_CLOCK_AFTERLIFE_AUTO))
-            a->next_start_ms = s->state.elapsed_ms + 1000U;
+        if (s->accident_interval_ms != 0U)
+            automatic_accident(s, world, delta);
         return;
     }
     building_clock_worker_t* w = &s->state.workers[a->worker_id];

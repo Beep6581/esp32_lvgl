@@ -2,8 +2,8 @@
 
 Status: approved design direction plus current implementation notes.
 Reviewed on `buildclock`, 2026-12-06, after shared-renderer/firmware integration
-checkpoint `d05ac7b` and planning optimization `0720cc8`, with the current
-uncommitted rendering/smoothness review.
+checkpoint `d05ac7b`, planning optimization `0720cc8` and presentation `081d506`,
+with the drinking/throwing refinement described below.
 
 ## Current implementation and ChatGPT handoff
 
@@ -28,6 +28,12 @@ Requirements expressed as future goals are not claims of implemented behavior.
   consecutive 50 ms semantic snapshots. Firmware defaults to 30 ms presentation
   (33.3 FPS) with one quantum of display latency. Neither route decisions nor
   simulation stepping, movement speeds, work durations or random streams change.
+- Bottle and tea breaks now occur on alternate opportunities. Released bottles
+  have forward/backward ballistic throws independent of later worker turns.
+  An absolute eight-second post-bottle expiry drives platform-walking sway and
+  doubles applicable safe automatic-accident exposure, without slowing movement
+  or relaxing construction/evacuation exclusions. Recoverable balance loss and
+  bottle-to-worker collisions are not implemented.
   See the visual report for hardware results, memory costs and limitations.
 - Stable-site behavior now belongs to the simulation, not viewer-fed jobs:
   shared maintenance kits, actual dust patches, girder servicing, beam checks,

@@ -570,6 +570,11 @@ typedef struct {
     uint8_t action_phase;
     uint32_t state_elapsed_ms;
     uint32_t behavior_timer_ms;
+    /* Absolute simulation time: a short after-effect, not a movement penalty. */
+    uint64_t drunk_until_ms;
+    bool throw_forward;
+    uint8_t bottle_break_count;
+    bool skip_bottle_break;
     building_clock_rope_t rope;
     /* A local break, material handoff or trolley task on the current broad
      * platform. Return physically to the graph anchor before routing again. */
@@ -915,7 +920,7 @@ typedef struct {
 typedef struct {
     uint64_t elapsed_ms;
     building_clock_point_t origin;
-    int8_t direction; /* Facing at release: -1 left, +1 right; throw goes behind. */
+    int8_t direction; /* Travels opposite this sign: captured at release, unaffected by later turns. */
 } building_clock_bottle_throw_t;
 
 typedef enum {
@@ -1023,6 +1028,7 @@ typedef struct {
     uint32_t deaths;
     uint32_t replacements;
     uint32_t aborted;
+    uint16_t risk_fraction; /* Q16 fractional ms of additional drunken exposure. */
     building_clock_point_t start;
     building_clock_point_t ledge;
     building_clock_point_t impact;

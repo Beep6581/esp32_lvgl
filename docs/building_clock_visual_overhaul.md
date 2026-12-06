@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-06 on `buildclock`, after shared-renderer/firmware integration
 commit `d05ac7b`, scheduling checkpoint `31e3a3b` and planning optimization
-`0720cc8`, with an uncommitted rendering/smoothness improvement. This handoff retains the animal
+`0720cc8` and rendering/smoothness commit `081d506`, with the drinking/throwing refinement below. This handoff retains the animal
 story, selected character artwork, mixed crew and faster bottle throws. The
 previously failing ladder-junction regression passes the full 32-root animal
 batch. Living-site and reusable-crane behavior remains unchanged.
@@ -14,6 +14,85 @@ design. The old standalone throughput document was retired; historical
 measurements remain below, with current matched reruns identified separately.
 Hardware/display configuration, clock scale, traversal speeds and construction
 action durations are unchanged. Generator version 6 removes vertical supports.
+
+## Drinking, throws and short after-effects (2026-12-06)
+
+This refinement follows `081d506`. Alternate fallback bottle-break
+opportunities now become non-drinking watch breaks. The counter survives ordinary
+job interruptions and idle-timer resets, so short recurring breaks also receive
+the 50% reduction; merely doubling a long idle cycle would not ensure that.
+Shared flask/cup tea opportunities are also halved. Tea does not cause drunkenness.
+
+Workers look around at break entry and after the throw, including while still
+in the drinking state. They do not turn halfway through pouring. Actual bottle
+release captures origin/time/direction, so subsequent turns, work or rollover
+cannot redirect a discarded bottle. Forward flicks alternate with the accepted
+backward throw, with unchanged drinking, windup and release durations. Arms retain
+their normal lengths, and the forward held/released positions meet exactly.
+
+The existing first-real-platform landing search already supported lower floors.
+Its former 1400 ms horizon could cut off a fall from the very top of the world
+to the lowest platform. The bounded horizon is now 1600 ms, sufficient to leave
+the 480-high world even from y=0. Tests cover a y=479 floor reached after 1400 ms,
+missing an upper ledge, no platform, both throw directions and release continuity.
+Gravity still uses safe signed 32-bit arithmetic; no bottle particles or collision
+state were added. Existing five-pixel smash/rolling remains unchanged.
+
+For eight seconds after release, ordinary platform walking has a two-pixel upper
+body sway and balancing arms. Feet remain on the actual surface; ladders, ropes,
+travel speed, jobs, carried-material ownership and construction durations are not
+changed. This absolute expiry is separate from the current job/action, so useful
+work interrupts a break without accidentally removing or restarting its after-effect.
+
+Automatic accidents retain all busy-worker, safe-column and construction/evacuation
+exclusions. The old first-eligible-worker selection is replaced by weighted safe
+opportunities: sober weight 1, drunken weight 2. The rare-event clock advances by
+the corresponding total exposure, using one fractional-ms accumulator, rather than
+merely biasing the victim without increasing risk. Explicit test triggers remain
+unchanged. Geometry probing is skipped until an opportunity is due unless a free
+drunken worker exists. Replacement workers do not inherit drunkenness. Tests check
+1/1.5/2x exposure for zero/one/two drunken workers out of two eligible workers,
+exact deterministic weighted choices, replay and disabled automatic accidents.
+
+Evaluation and costs:
+
+- Both 20-entry core/viewer test suites pass, including interruption, expiry,
+  fixed arm reach, deep landings and full-vs-incremental rendering of swaying
+  motion/expiry. Focused ASan/UBSan tests pass with leak detection disabled in
+  the sandbox. Strict host compilation and the Builders ESP-IDF build pass.
+- The established 32-root/480-case throughput report is identical to `081d506`
+  except size totals: 87/96 (90.6%) single-digit transitions stable within 60 s.
+- Three stable minutes per family produced 10/11/10/12/11 bottles, of which
+  5/6/5/6/6 were forward throws, plus 65.85 total drunken-walking worker-seconds.
+  This is an observation of natural activity, not a statistical accident-rate test.
+- Eight-row animated studies preserve native pixels and show separated exact 4x copies,
+  both facings: `build/drinking_review/forward_throws_rows.gif` (A existing backward
+  reference; B-H forward variants) and `drunken_walks_rows.gif` (A initial sway; B-H
+  alternatives). `forward_throws_rows_slow.gif` isolates the throw at quarter
+  playback speed: these variants differ only in the short backswing, not the
+  flight path. Production uses B's forward gesture and A's restrained sway.
+- Reviewed consecutive release/fall frames and full ordered 30 ms SDL exports:
+  `stable_loop.mp4`, `stable_bridge.mp4` (30 s each), and `single.mp4` (80 s),
+  all under `build/drinking_review`. Bottles leave the hand in the chosen
+  direction and remain independent of later turns; wobbling feet stay planted
+  on the platform. This was frame inspection, not optical hardware validation.
+- Host pose-only measurements for four workers were about 1.67 us sober versus
+  1.83 us drunken; automatic accident checks about 0.003 us sober versus 0.229 us
+  with a drunken eligible worker in the two-worker fixture. These are diagnostic
+  host measurements, not ESP32 CPU/frame-time estimates.
+- Target ELF type sizes: worker 312 -> 328 B; simulation/state each +144 B for
+  nine slots; snapshot +144 B. Thus the app's three PSRAM snapshots add 432 B,
+  with 144 B more simulation context. The 80 B accident record stays the same
+  size (fractional exposure uses former padding), and bottle records/cache/image
+  counts remain unchanged. No per-frame allocation or added particle system.
+
+Recoverable balance loss and bottle/worker collisions are deliberately absent.
+The independent expiry and captured ballistic release record provide small
+existing boundaries for those future features; no speculative entity framework
+was introduced. Display configuration and the optimized presentation path are
+unchanged. Verification above is host/build-only; no fresh on-device performance
+measurements were taken for this refinement. The existing firmware profile uses
+the central-root midnight demo clock and 30 ms presentation.
 
 ## Rendering performance and smoother presentation (2026-12-06)
 
@@ -221,8 +300,8 @@ optimization is assumed here. Optical display stability was not camera-measured.
 
 The device retains the final central-root midnight profiling image, demo boot
 23:59:35 on 1984-10-26, followed by continuous clock progression at normal speed.
-The serial reader has exited and released `/dev/ttyACM0`. Source changes remain
-uncommitted on `buildclock`; no other branch/reference was modified. Ordinary
+The serial reader has exited and released `/dev/ttyACM0`. This rendering work was
+committed as `081d506` on `buildclock`; no other branch/reference was modified. Ordinary
 local app selection remains the particle clock, with repository defaults and
 all display/cache/PSRAM configuration preserved.
 

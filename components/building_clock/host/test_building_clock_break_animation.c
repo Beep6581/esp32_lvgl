@@ -129,6 +129,20 @@ static void test_timing_and_landings(const building_clock_world_t* world) {
     assert(lower.elapsed_ms < 1400U);
     const building_clock_world_t empty = {0};
     assert(!tossed_bottle_landing(&empty, (building_clock_point_t){165, 150}, 1).hit);
+    building_clock_world_t deep = {0};
+    deep.platform_count = 1U;
+    deep.platforms[0] = (building_clock_platform_t){.x_start = 0, .x_end = 479, .surface_y = 479};
+    for (int direction = -1; direction <= 1; direction += 2) {
+        const bottle_landing_t bottom = tossed_bottle_landing(&deep, (building_clock_point_t){240, 0}, direction);
+        assert(bottom.hit && bottom.elapsed_ms > 1400U && bottom.elapsed_ms < BUILDING_CLOCK_BOTTLE_FLIGHT_MS);
+        assert(tossed_bottle_position((building_clock_point_t){240, 0}, direction, BUILDING_CLOCK_BOTTLE_FLIGHT_MS).y > BUILDING_CLOCK_WORLD_HEIGHT);
+    }
+    for (unsigned style = 0U; style < 7U; style++) {
+        const building_clock_point_t a = forward_bottle_position(BUILDING_CLOCK_BOTTLE_THROW_START_MS, style);
+        const building_clock_point_t b = forward_bottle_position(BUILDING_CLOCK_BOTTLE_RELEASE_MS, style);
+        const building_clock_point_t c = tossed_bottle_position((building_clock_point_t){0, 0}, -1, 0U);
+        assert(a.x == 6 && a.y == -6 && b.x == c.x && b.y == c.y);
+    }
     for (uint32_t ms = 0U; ms < 1400U; ms++) {
         const building_clock_point_t right = tossed_bottle_position((building_clock_point_t){240, 150}, 1, ms);
         const building_clock_point_t left = tossed_bottle_position((building_clock_point_t){240, 150}, -1, ms);
@@ -147,6 +161,11 @@ static void test_arm_reach_and_pouring(void) {
             const int fore_x = pose.hand_x - pose.elbow_x, fore_y = pose.hand_y - pose.elbow_y;
             assert(upper_x * upper_x + upper_y * upper_y <= 36);
             assert(fore_x * fore_x + fore_y * fore_y <= 25);
+            if (activity != 0U) {
+                const break_pose_t forward = forward_throw_pose(ms);
+                assert((forward.elbow_x - 2) * (forward.elbow_x - 2) + (forward.elbow_y + 9) * (forward.elbow_y + 9) <= 36);
+                assert((forward.hand_x - forward.elbow_x) * (forward.hand_x - forward.elbow_x) + (forward.hand_y - forward.elbow_y) * (forward.hand_y - forward.elbow_y) <= 25);
+            }
         }
     }
     assert(held_bottle_position(1000U).x - break_pose(BUILDING_CLOCK_WORKER_DRINK, 1000U).hand_x >= 6);
@@ -327,6 +346,29 @@ static void test_useful_work_interrupts(void) {
     }
 }
 
+static void test_wobble_expiry(building_clock_surface_t* renderer, SDL_Surface* canvas) {
+    building_clock_world_t world;
+    building_clock_scene_snapshot_t scene;
+    prepare_break_scene(&scene, &world);
+    building_clock_worker_t* w = &scene.state.workers[0];
+    w->state = BUILDING_CLOCK_WORKER_WALK;
+    scene.state.elapsed_ms = 9000U;
+    w->drunk_until_ms = 9001U;
+    const building_clock_scene_snapshot_t before = scene;
+    const uint32_t drunken = draw_and_hash(renderer, canvas, &scene);
+    assert(memcmp(&before, &scene, sizeof(scene)) == 0);
+    w->drunk_until_ms = 0U;
+    assert(drunken != draw_and_hash(renderer, canvas, &scene));
+    w->drunk_until_ms = 9000U;
+    const uint32_t expired = draw_and_hash(renderer, canvas, &scene);
+    w->drunk_until_ms = 0U;
+    assert(expired == draw_and_hash(renderer, canvas, &scene));
+    w->state = BUILDING_CLOCK_WORKER_CLIMB;
+    const uint32_t ladder = draw_and_hash(renderer, canvas, &scene);
+    w->drunk_until_ms = 10000U;
+    assert(ladder == draw_and_hash(renderer, canvas, &scene));
+}
+
 static void save_builder_design_sheets(const char* directory) {
     static const char* names[] = {"A CURRENT", "B STOCKY", "C LANKY", "D FLAT CAP", "E OLD HAND", "F GOGGLES"};
     static const struct {
@@ -394,6 +436,111 @@ static void save_builder_design_sheets(const char* directory) {
     puts("Builder design contact sheets: 80 frames at 50 ms; six designs, nine actions; read-only drawing");
 }
 
+static void save_drinking_studies(const char* directory) {
+    static const char* throws[8] = {"A BACK / REF", "B FORWARD", "C COMPACT", "D DEEP BACK", "E HIGH FLICK", "F HIGH CLOSE", "G HIGH BACK", "H OVERHAND"};
+    static const char* walks[8] = {"A INITIAL", "B SLOW SWAY", "C BIG SWAY", "D HEAD BOB", "E BALANCE", "F BIG SLOW", "G SLEEPY", "H QUICK ARMS"};
+    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1000, 1232, 16, SDL_PIXELFORMAT_RGB565);
+    assert(canvas != NULL);
+    building_clock_surface_t* renderer = building_clock_sdl_surface_create(canvas);
+    assert(renderer != NULL);
+    building_clock_world_t world = {0};
+    world.platform_count = 2U;
+    world.platforms[0] = (building_clock_platform_t){.x_start = -100, .x_end = 100, .surface_y = 0};
+    world.platforms[1] = (building_clock_platform_t){.x_start = -100, .x_end = 100, .surface_y = 38};
+    building_clock_scene_snapshot_t scene = {.world = &world};
+    scene.state.worker_count = 1U;
+    for (unsigned kind = 0U; kind < 2U; kind++) {
+        for (unsigned frame = 0U; frame < (kind == 0U ? 80U : 100U); frame++) {
+            const uint32_t ms = frame * 50U;
+            set_color(renderer, COLOR_BACKGROUND);
+            (void)building_clock_draw_clear(renderer);
+            draw_text(renderer, 10, 8, 1, COLOR_WORKER,
+                      kind == 0U ? "BOTTLE THROWS / ORIGINAL BACKWARD + SEVEN FORWARD GESTURES" : "DRUNKEN WALK / INITIAL + SEVEN STUDIES / FEET STAY ON THE PLATFORM");
+            draw_text(renderer, 10, 24, 1, COLOR_WORKER, "EIGHT ROWS / SEPARATE NATIVE AND EXACT 4X VIEWS / NO RESCALING OF THE ART");
+            draw_text(renderer, 135, 44, 1, COLOR_WORKER, "RIGHT 1X");
+            draw_text(renderer, 315, 44, 1, COLOR_WORKER, "RIGHT 4X");
+            draw_text(renderer, 575, 44, 1, COLOR_WORKER, "LEFT 1X");
+            draw_text(renderer, 755, 44, 1, COLOR_WORKER, "LEFT 4X");
+            for (unsigned variant = 0U; variant < 8U; variant++) {
+                const int row_top = 64 + (int)variant * 144;
+                draw_text(renderer, 8, row_top + 64, 1, COLOR_WORKER, kind == 0U ? throws[variant] : walks[variant]);
+                for (unsigned facing_id = 0U; facing_id < 2U; facing_id++) {
+                    for (unsigned size = 0U; size < 2U; size++) {
+                        const int scale = size == 0U ? 1 : 4;
+                        const int x = ((facing_id == 0U ? 0 : 440) + (size == 0U ? 160 : 360)) / scale;
+                        const int y = (row_top + 116) / scale;
+                        (void)building_clock_sdl_surface_scale(renderer, (float)scale, (float)scale);
+                        building_clock_worker_t* w = &scene.state.workers[0];
+                        *w = (building_clock_worker_t){.state = kind == 0U ? BUILDING_CLOCK_WORKER_DRINK : BUILDING_CLOCK_WORKER_WALK,
+                                                       .facing = facing_id == 0U ? BUILDING_CLOCK_FACING_RIGHT : BUILDING_CLOCK_FACING_LEFT,
+                                                       .position = {(int16_t)(ms / BUILDING_CLOCK_WALK_MS_PER_UNIT), 0},
+                                                       .current_job_id = BUILDING_CLOCK_INVALID_ID,
+                                                       .reserved_edge_id = BUILDING_CLOCK_INVALID_EDGE_ID,
+                                                       .carried_load_id = BUILDING_CLOCK_INVALID_ID,
+                                                       .carried_debris_id = BUILDING_CLOCK_INVALID_ID,
+                                                       .tended_builder_id = BUILDING_CLOCK_INVALID_ID,
+                                                       .behavior_timer_ms = 4000U + ms,
+                                                       .throw_forward = variant != 0U,
+                                                       .drunk_until_ms = kind == 0U ? 0U : 10000U};
+                        scene.state.elapsed_ms = ms;
+                        scene.worker_presentation_positions[0] = (building_clock_point_t){(int16_t)x, (int16_t)y};
+                        fill_rect(renderer, x - 24, y + 2, 48, 2, COLOR_STEEL_DARK);
+                        draw_worker_study(renderer, &scene, 0U, false, 0U, variant == 0U ? 0U : variant - (kind == 0U ? 1U : 0U));
+                        if (kind == 0U && ms >= BUILDING_CLOCK_BOTTLE_RELEASE_MS && ms < BUILDING_CLOCK_BOTTLE_RELEASE_MS + BUILDING_CLOCK_BOTTLE_FLIGHT_MS + 750U) {
+                            const int facing = facing_id == 0U ? 1 : -1;
+                            const int direction = facing * (variant == 0U ? 1 : -1);
+                            const uint32_t age = ms - BUILDING_CLOCK_BOTTLE_RELEASE_MS;
+                            const bottle_landing_t landing = tossed_bottle_landing(&world, (building_clock_point_t){0, 0}, direction);
+                            if (age < landing.elapsed_ms) {
+                                const building_clock_point_t p = tossed_bottle_position((building_clock_point_t){0, 0}, direction, age);
+                                draw_bottle(renderer, x + p.x, y + p.y, age / 100U, direction);
+                            } else if (landing.hit) {
+                                building_clock_platform_t platform = world.platforms[landing.platform_id];
+                                platform.x_start = (int16_t)(platform.x_start + x);
+                                platform.x_end = (int16_t)(platform.x_end + x);
+                                draw_bottle_smash(renderer, (building_clock_point_t){(int16_t)(x + landing.position.x), (int16_t)(y + landing.position.y)}, &platform, direction,
+                                                  age - landing.elapsed_ms);
+                            }
+                        }
+                        (void)building_clock_sdl_surface_scale(renderer, 1.0f, 1.0f);
+                    }
+                }
+            }
+            building_clock_sdl_surface_present(renderer);
+            char path[512];
+            (void)snprintf(path, sizeof(path), "%s/%s_%03u.png", directory, kind == 0U ? "throw" : "wobble", frame);
+            assert(save_png(canvas, path));
+        }
+    }
+    building_clock_sdl_surface_destroy(renderer);
+    SDL_FreeSurface(canvas);
+}
+
+static void measure_natural_breaks(void) {
+    const uint64_t seeds[] = {UINT64_C(0x2827ef2c6643fe98), UINT64_C(0x44b05394719c3d48), UINT64_C(0x6a09e667f3bcc909), UINT64_C(0x811f470770313572), UINT64_C(0xa678d9daf251c133)};
+    for (unsigned root = 0U; root < 5U; root++) {
+        viewer_t viewer = {.root_seed = seeds[root], .generator_version = BUILDING_CLOCK_GENERATOR_VERSION, .scenario = SCENARIO_STABLE};
+        assert(reset_viewer(&viewer, true));
+        uint64_t last[BUILDING_CLOCK_MAX_WORKERS] = {0};
+        unsigned releases = 0U, forward = 0U, wobble_ticks = 0U;
+        for (unsigned step = 0U; step < 3600U; step++) {
+            advance_viewer(&viewer, 50U);
+            for (uint8_t id = 0U; id < viewer.simulation.state.worker_count; id++) {
+                const building_clock_worker_t* w = &viewer.simulation.state.workers[id];
+                const building_clock_bottle_throw_t* b = &viewer.simulation.state.bottle_throws[id];
+                if (b->direction != 0 && b->elapsed_ms != last[id]) {
+                    last[id] = b->elapsed_ms;
+                    releases++;
+                    forward += w->throw_forward ? 1U : 0U;
+                    printf("Bottle family=%u t=%" PRIu64 " worker=%u forward=%u origin=%d,%d\n", root, b->elapsed_ms, id, w->throw_forward, b->origin.x, b->origin.y);
+                }
+                wobble_ticks += w->state == BUILDING_CLOCK_WORKER_WALK && w->drunk_until_ms > viewer.simulation.state.elapsed_ms ? 1U : 0U;
+            }
+        }
+        printf("Natural stable family=%u: 180 s, bottles=%u forward=%u drunken-walk worker-seconds=%.2f\n", root, releases, forward, wobble_ticks * 0.05);
+    }
+}
+
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
@@ -407,16 +554,21 @@ int main(int argc, char** argv) {
     test_mixed_worker_designs(renderer, canvas, &scene);
     if (argc == 3 && strcmp(argv[1], "--builder-designs") == 0)
         save_builder_design_sheets(argv[2]);
+    if (argc == 3 && strcmp(argv[1], "--drinking-studies") == 0)
+        save_drinking_studies(argv[2]);
+    if (argc == 2 && strcmp(argv[1], "--natural-breaks") == 0)
+        measure_natural_breaks();
     test_timing_and_landings(&world);
     test_arm_reach_and_pouring();
     test_bottle_and_smash(renderer, canvas);
     test_render_replay(renderer, canvas, &scene);
     test_useful_work_interrupts();
+    test_wobble_expiry(renderer, canvas);
     test_real_throw_persists(renderer, canvas);
     puts("Break animation timing, landing, replay, read-only rendering and interruptions passed");
     prepare_break_scene(&scene, &world);
     const bool benchmark = argc == 2 && strcmp(argv[1], "--benchmark") == 0;
-    if (argc == 2 && !benchmark) {
+    if (argc == 2 && !benchmark && strcmp(argv[1], "--natural-breaks") != 0) {
         for (uint32_t ms = 0U; ms < 4000U; ms += 50U) {
             render_break_scene(renderer, &scene, ms);
             char path[1024];
@@ -431,6 +583,21 @@ int main(int argc, char** argv) {
             render_break_scene(renderer, &scene, (frame * 50U) % 4000U);
         }
         printf("Break rendering: four workers, repeat=%u, %.3f us/frame\n", repeat, (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 20000.0);
+    }
+    for (unsigned drunk = 0U; benchmark && drunk < 2U; drunk++) {
+        prepare_break_scene(&scene, &world);
+        for (uint8_t id = 0U; id < scene.state.worker_count; id++) {
+            scene.state.workers[id].state = BUILDING_CLOCK_WORKER_WALK;
+            scene.state.workers[id].drunk_until_ms = drunk != 0U ? UINT64_MAX : 0U;
+        }
+        const clock_t start = clock();
+        for (unsigned frame = 0U; frame < 50000U; frame++) {
+            scene.state.elapsed_ms = frame * 30U;
+            for (uint8_t id = 0U; id < scene.state.worker_count; id++)
+                draw_worker(renderer, &scene, id, false);
+        }
+        printf("Four walking workers host draw CPU (%s): %.3f us/frame (no clear/presentation; not ESP32 timing)\n", drunk != 0U ? "drunken" : "sober",
+               (double)(clock() - start) * 1e6 / CLOCKS_PER_SEC / 50000.0);
     }
     printf("Persistent sizes: worker=%zu state=%zu snapshot=%zu\n", sizeof(building_clock_worker_t), sizeof(building_clock_simulation_state_t), sizeof(building_clock_scene_snapshot_t));
     building_clock_sdl_surface_destroy(renderer);
