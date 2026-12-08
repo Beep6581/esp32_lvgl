@@ -1,4 +1,5 @@
 #include "building_clock_animals.h"
+#include "building_clock_events.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -373,7 +374,7 @@ static void pause_animal(building_clock_animal_t* a, building_clock_animal_pose_
 void building_clock_animals_init(building_clock_simulation_t* simulation, const building_clock_world_t* world) {
     building_clock_random_init(&simulation->animal_random, world->replay.cosmetic_seed);
     simulation->animals_enabled = true;
-    simulation->state.animals.next_start_ms = simulation->state.elapsed_ms + building_clock_random_range(&simulation->animal_random, 540000U, 660001U);
+    simulation->state.animals.next_start_ms = simulation->state.elapsed_ms + building_clock_event_delay(&simulation->animal_random, building_clock_event_defaults.animal_interval_ms);
     simulation->state.animals.dropper_worker_id = BUILDING_CLOCK_INVALID_ID;
 }
 
@@ -491,7 +492,7 @@ void building_clock_animals_cancel(building_clock_simulation_t* simulation) {
     s->mouse.local_walk = s->cat.local_walk = false;
     s->mouse.jump_elapsed_ms = s->cat.jump_elapsed_ms = 0U;
     s->dropper_worker_id = BUILDING_CLOCK_INVALID_ID;
-    s->next_start_ms = simulation->state.elapsed_ms + 600000U;
+    s->next_start_ms = simulation->state.elapsed_ms + building_clock_event_defaults.animal_interval_ms;
 }
 
 static bool journey(building_clock_animal_story_t* s, const building_clock_world_t* world, building_clock_animal_t* a, bool reverse) {
@@ -731,7 +732,7 @@ void building_clock_animals_step(building_clock_simulation_t* simulation, const 
         if (!c->visible && !m->visible) {
             s->sequences_completed++;
             building_clock_animals_cancel(simulation);
-            s->next_start_ms = s->started_ms + building_clock_random_range(&simulation->animal_random, 540000U, 660001U);
+            s->next_start_ms = s->started_ms + building_clock_event_delay(&simulation->animal_random, building_clock_event_defaults.animal_interval_ms);
         }
         break;
     default:

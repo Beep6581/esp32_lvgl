@@ -32,6 +32,11 @@ static bool fixture(uint64_t seed, building_clock_afterlife_t fate) {
     assert(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK);
     assert(building_clock_simulation_set_time(&simulation, &world, 14U, 37U) == BUILDING_CLOCK_SIMULATION_OK);
     assert(building_clock_accidents_set_interval(&simulation, 0U));
+    building_clock_incident_policy_t policy = simulation.incident_policy;
+    policy.balance_interval_ms = 0U;
+    policy.bottle_collisions = false;
+    policy.retaliation_per_mille = 0U;
+    assert(building_clock_incidents_set_policy(&simulation, &policy)); /* Explicit-fall fixtures; continuous tests enable all incidents. */
     for (uint8_t node = 0U; node < world.navigation.node_count; node++) {
         if (!on_platform(world.navigation.nodes[node].position))
             continue;
@@ -134,6 +139,9 @@ static void refusal_and_cleanup(void) {
     }
     simulation = initial;
     assert(building_clock_simulation_set_time(&simulation, &world, 15U, 0U) == BUILDING_CLOCK_SIMULATION_OK);
+    /* A real local hazard excludes the fall, not unrelated building work. */
+    simulation.state.hazard_count = 1U;
+    simulation.state.hazards[0].area = (building_clock_rect_t){0, 0, BUILDING_CLOCK_WORLD_WIDTH, BUILDING_CLOCK_WORLD_HEIGHT};
     const building_clock_simulation_t construction = simulation;
     assert(!building_clock_accidents_trigger(&simulation, &world, BUILDING_CLOCK_AFTERLIFE_AUTO));
     assert(memcmp(&simulation, &construction, sizeof(simulation)) == 0);
@@ -172,6 +180,12 @@ static void batch(void) {
             if (!changed && ((root % 3U == 0U && tick == 0U) || (root % 3U == 1U && simulation.state.accident.phase == BUILDING_CLOCK_ACCIDENT_FALL))) {
                 assert(building_clock_simulation_set_time(&simulation, &world, root % 2U == 0U ? 0U : 15U, 0U) == BUILDING_CLOCK_SIMULATION_OK);
                 assert(building_clock_simulation_set_time(&replay, &world, root % 2U == 0U ? 0U : 15U, 0U) == BUILDING_CLOCK_SIMULATION_OK);
+                if (root % 3U == 0U) {
+                    simulation.state.preparation.active = replay.state.preparation.active = true;
+                    simulation.state.preparation.positioned_worker_mask = replay.state.preparation.positioned_worker_mask = (uint16_t)(1U << victim);
+                    building_clock_accidents_step(&simulation, &world, 0U);
+                    building_clock_accidents_step(&replay, &world, 0U);
+                }
                 changed = true;
             }
             const building_clock_worker_t previous = simulation.state.workers[victim];

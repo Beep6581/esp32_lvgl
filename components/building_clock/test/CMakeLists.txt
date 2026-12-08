@@ -331,7 +331,31 @@ add_executable(building_clock_clock_tests "test_building_clock_clock.c" "../buil
 target_include_directories(building_clock_clock_tests PRIVATE "../include")
 target_compile_features(building_clock_clock_tests PRIVATE c_std_11)
 target_compile_options(building_clock_clock_tests PRIVATE -Wall -Wextra -Werror)
+
+# Read-only event observer. Optional compiler coverage measures exact branch
+# opportunities without adding diagnostic hooks to the firmware simulation.
+add_executable(building_clock_event_review "review_building_clock_events.c" "../building_clock_clock.c" ${ACCIDENT_TEST_SOURCES})
+target_include_directories(building_clock_event_review PRIVATE "../include")
+target_compile_features(building_clock_event_review PRIVATE c_std_11)
+target_compile_options(building_clock_event_review PRIVATE -Wall -Wextra -Werror -O2)
+option(BUILDING_CLOCK_EVENT_COVERAGE "Collect host event-review branch counts" OFF)
+if(BUILDING_CLOCK_EVENT_COVERAGE)
+    target_compile_options(building_clock_event_review PRIVATE --coverage)
+    target_link_options(building_clock_event_review PRIVATE --coverage)
+endif()
 add_test(NAME building_clock_clock_tests COMMAND building_clock_clock_tests)
+
+add_executable(building_clock_event_tests "test_building_clock_events.c" ${ACCIDENT_TEST_SOURCES})
+target_include_directories(building_clock_event_tests PRIVATE "../include")
+target_compile_features(building_clock_event_tests PRIVATE c_std_11)
+target_compile_options(building_clock_event_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME building_clock_event_tests COMMAND building_clock_event_tests)
+
+add_executable(building_clock_replay_tests "test_building_clock_replay.c" "../building_clock_replay.c" "../building_clock_clock.c" ${ACCIDENT_TEST_SOURCES})
+target_include_directories(building_clock_replay_tests PRIVATE "../include")
+target_compile_features(building_clock_replay_tests PRIVATE c_std_11)
+target_compile_options(building_clock_replay_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME building_clock_replay_tests COMMAND building_clock_replay_tests)
 
 add_executable(building_clock_collapse_benchmark EXCLUDE_FROM_ALL
     "benchmark_building_clock_collapse.c"

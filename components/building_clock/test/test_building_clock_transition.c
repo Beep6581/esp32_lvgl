@@ -1,3 +1,4 @@
+#include "building_clock_accidents.h"
 #include "building_clock_generator.h"
 #include "building_clock_geometry.h"
 #include "building_clock_simulation.h"
@@ -275,6 +276,8 @@ static void verify_transition_result(const building_clock_simulation_t* simulati
 static void prepare_transition(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t from_hour, uint8_t from_minute, uint8_t to_hour, uint8_t to_minute,
                                uint8_t worker_count) {
     expect_true(building_clock_simulation_init(simulation, world, worker_count) == BUILDING_CLOCK_SIMULATION_OK, "transition simulation initializes");
+    /* Isolate construction ownership; continuous tests cover incidental deaths. */
+    expect_true(building_clock_accidents_set_interval(simulation, 0U), "isolated transition disables automatic fatal inspections");
     expect_true(building_clock_simulation_set_time(simulation, world, from_hour, from_minute) == BUILDING_CLOCK_SIMULATION_OK, "initial clock time is established without a transition");
     expect_true(building_clock_simulation_set_time(simulation, world, to_hour, to_minute) == BUILDING_CLOCK_SIMULATION_OK, "target clock time starts a transition");
 }
@@ -819,6 +822,7 @@ static void test_repeated_minute_transitions(void) {
     select_test_world(&world, UINT64_C(0x510e527fade682d1));
     building_clock_simulation_t simulation;
     expect_true(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK, "long-run simulation initializes");
+    expect_true(building_clock_accidents_set_interval(&simulation, 0U), "construction-only repeated transitions disable fatal inspection jobs");
     expect_true(building_clock_simulation_set_time(&simulation, &world, 14U, 0U) == BUILDING_CLOCK_SIMULATION_OK, "long-run simulation establishes initial time");
 
     uint32_t maximum_transition_ms = 0U;

@@ -589,8 +589,8 @@ typedef struct {
     /* Absolute simulation time: wobbling and one-third walking speed until then. */
     uint64_t drunk_until_ms;
     bool throw_forward;
-    uint8_t bottle_break_count;
-    bool skip_bottle_break;
+    uint8_t incidental_kind; /* Event kind + 1; zero means no claimed activity. */
+    uint16_t incidental_elapsed_ms;
     building_clock_balance_t balance;
     building_clock_rope_t rope;
     /* A local break, material handoff or trolley task on the current broad

@@ -7,6 +7,7 @@
 #include "building_clock_animals.h"
 #include "building_clock_generator.h"
 #include "building_clock_geometry.h"
+#include "building_clock_replay.h"
 #include "building_clock_scene.h"
 #include "building_clock_world_selection.h"
 #include "glcdfont_5x7.h"
@@ -64,6 +65,8 @@ typedef struct {
     bool live_clock;
     bool has_clock_start;
     bool no_preparation;
+    bool trace_events;
+    bool replay_checkpoints;
     building_clock_local_time_t clock_start;
     building_clock_afterlife_t afterlife;
     uint32_t interrupt_at_ms;
@@ -175,8 +178,10 @@ static bool start_bottle_fixture(viewer_t* viewer) {
         const building_clock_platform_t* platform = &viewer->world.platforms[id];
         if (source->position.y != platform->surface_y || source->position.x < platform->x_start || source->position.x > platform->x_end)
             continue;
-        const int direction = source->position.x - 30 >= platform->x_start + 8 ? 1 : -1;
-        const int x = source->position.x - direction * 30;
+        /* With the anatomical head hitbox, a 20-unit separation intersects
+         * the real head arc; the old oversized hitbox also accepted 30. */
+        const int direction = source->position.x - 20 >= platform->x_start + 8 ? 1 : -1;
+        const int x = source->position.x - direction * 20;
         if (x < platform->x_start + 8 || x > platform->x_end - 8)
             continue;
         uint8_t node = BUILDING_CLOCK_INVALID_ID;
@@ -321,6 +326,8 @@ static bool reset_viewer(viewer_t* viewer, bool select_world) {
             printf("Clock: %s %04u-%02u-%02u %02u:%02u:%02u offset=%d seconds, advance preparation %s\n", viewer->live_clock ? "live" : "demo", now.date.year, now.date.month, now.date.day, now.hour,
                    now.minute, now.second, viewer->clock.utc_offset_seconds, viewer->clock.preparation_enabled ? "on" : "off");
     }
+    if (viewer->replay_checkpoints)
+        printf("Replay: world=%08" PRIx32 " initial=%08" PRIx32 "\n", building_clock_replay_world_hash(&viewer->world), building_clock_replay_state_hash(&viewer->simulation));
     return true;
 }
 
@@ -332,9 +339,11 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
     uint32_t remaining = elapsed_ms;
     while (remaining > 0U) {
         uint32_t delta = remaining > BUILDING_CLOCK_SIMULATION_MAX_STEP_MS ? BUILDING_CLOCK_SIMULATION_MAX_STEP_MS : remaining;
-        if (viewer->interpolate) {
+        if (viewer->interpolate || viewer->replay_checkpoints) {
             if (delta > VIEW_STEP_MS)
                 delta = VIEW_STEP_MS;
+        }
+        if (viewer->interpolate) {
             (void)building_clock_scene_capture(&viewer->world, &viewer->simulation, &viewer->previous_scene);
         }
         if (!viewer->interrupt_done && viewer->interrupt_at_ms > viewer->simulation.state.elapsed_ms && viewer->interrupt_at_ms - viewer->simulation.state.elapsed_ms < delta) {
@@ -344,6 +353,7 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
         const uint8_t retaliation_phase = viewer->simulation.state.retaliation.phase;
         const uint32_t replacements = viewer->simulation.state.accident.replacements;
         const building_clock_balance_events_t incidents = viewer->simulation.state.balance_events;
+        const uint32_t retaliation_started = viewer->simulation.state.retaliation.started;
         const building_clock_simulation_step_result_t result = viewer->scenario == SCENARIO_UNFINISHED ? building_clock_clock_step(&viewer->clock, &viewer->simulation, &viewer->world, delta)
                                                                                                        : building_clock_simulation_step(&viewer->simulation, &viewer->world, delta);
         if (viewer->scenario == SCENARIO_ACCIDENT && (accident_phase != viewer->simulation.state.accident.phase || replacements != viewer->simulation.state.accident.replacements)) {
@@ -362,6 +372,34 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
         }
         if (result.processed_ms == 0U) {
             break;
+        }
+        if (viewer->trace_events) {
+            const building_clock_simulation_state_t* state = &viewer->simulation.state;
+            const building_clock_retaliation_t* r = &state->retaliation;
+            if (incidents.bottle_hits != state->balance_events.bottle_hits) {
+                for (uint8_t owner = 0U; owner < state->worker_count; owner++) {
+                    const building_clock_bottle_throw_t* b = &state->bottle_throws[owner];
+                    if (b->hit_kind == BUILDING_CLOCK_BALANCE_NONE || b->elapsed_ms + b->hit_age_ms > state->elapsed_ms || state->elapsed_ms - b->elapsed_ms - b->hit_age_ms >= result.processed_ms)
+                        continue;
+                    printf("Hit: t=%" PRIu64 " owner=%u target=%u kind=%u accident=%u intent=%u recovery=%u fall-pending=%u at=%d,%d\n", state->elapsed_ms, owner, b->hit_worker_id, b->hit_kind,
+                           state->accident.phase, r->started != retaliation_started, state->workers[b->hit_worker_id].balance.duration_ms, state->workers[b->hit_worker_id].balance.fall_pending,
+                           b->hit_position.x, b->hit_position.y);
+                }
+            }
+            if (retaliation_phase != r->phase || accident_phase != state->accident.phase || replacements != state->accident.replacements) {
+                printf("Events: t=%" PRIu64 " retaliation=%u actors=%u->%u started=%u completed=%u cancelled=%u accident=%u deaths=%u replacements=%u\n", state->elapsed_ms, r->phase, r->attacker_id,
+                       r->thrower_id, r->started, r->completed, r->cancelled, state->accident.phase, state->accident.deaths, state->accident.replacements);
+                if (r->phase != BUILDING_CLOCK_RETALIATION_IDLE || retaliation_phase != BUILDING_CLOCK_RETALIATION_IDLE) {
+                    const uint8_t actors[] = {r->attacker_id, r->thrower_id};
+                    for (unsigned actor = 0U; actor < 2U; actor++) {
+                        if (actors[actor] >= state->worker_count)
+                            continue;
+                        const building_clock_worker_t* w = &state->workers[actors[actor]];
+                        printf("Actor: id=%u at=%d,%d presence=%u job=%u route=%u edge=%u rope=%u cargo=%u recovery=%u\n", actors[actor], w->position.x, w->position.y, w->presence, w->current_job_id,
+                               w->route_purpose, w->reserved_edge_id, w->rope.phase, w->carried_load_id, w->balance.duration_ms);
+                    }
+                }
+            }
         }
         remaining -= result.processed_ms;
         if (viewer->scenario == SCENARIO_RETALIATION && (retaliation_phase != viewer->simulation.state.retaliation.phase || replacements != viewer->simulation.state.accident.replacements)) {
@@ -383,6 +421,8 @@ static void advance_viewer(viewer_t* viewer, uint32_t elapsed_ms) {
             refresh_demo_jobs(viewer);
             viewer->next_job_refresh_ms = viewer->simulation.state.elapsed_ms + 1000U;
         }
+        if (viewer->replay_checkpoints && viewer->simulation.state.elapsed_ms % 5000U == 0U)
+            printf("Replay: ms=%" PRIu64 " state=%08" PRIx32 "\n", viewer->simulation.state.elapsed_ms, building_clock_replay_state_hash(&viewer->simulation));
     }
 }
 
@@ -467,6 +507,8 @@ static void print_help(const char* program) {
     puts("                             unfinished is an alias for continuous (keyboard 4)");
     puts("  --afterlife NAME           auto (default), heaven or hell for accident tests");
     puts("  --no-accidents             Disable automatic fatal accidents (balance/hits and test trigger remain enabled)");
+    puts("  --trace-events             Log actual bottle hits, retaliation phases, deaths and replacements (no behavior changes)");
+    puts("  --replay-checkpoints       Read-only world/state fingerprints at exact five-second quanta for hardware comparison");
     puts("  --balance-test             Trigger worker 5 balance loss immediately (use --scenario stable)");
     puts("  --scenario retaliation     Real head-hit/recovery/retaliation/death/replacement test (test-only 100% opportunity)");
     puts("  --bottle-test              Initial real-platform bottle release beside a colleague; normal physics handles the hit");
@@ -835,6 +877,10 @@ int main(int argc, char** argv) {
             viewer.balance_test = true;
         } else if (strcmp(argv[argument], "--bottle-test") == 0) {
             viewer.bottle_test = true;
+        } else if (strcmp(argv[argument], "--trace-events") == 0) {
+            viewer.trace_events = true;
+        } else if (strcmp(argv[argument], "--replay-checkpoints") == 0) {
+            viewer.replay_checkpoints = true;
         } else if (strcmp(argv[argument], "--no-crane") == 0) {
             viewer.manual_crane = true;
         } else if (strcmp(argv[argument], "--live-clock") == 0) {

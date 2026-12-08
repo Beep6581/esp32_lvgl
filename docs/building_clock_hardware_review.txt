@@ -1,0 +1,173 @@
+Clock - Builders: hardware verification and reliability
+=======================================================
+2026-12-08; buildclock; uncommitted changes based on c797e90.
+
+Outcome
+-------
+The endpoint/afterlife retaliation fixes were flashed and observed over serial.
+A real cross-compiler determinism defect was then fixed and verified on the
+ESP32. Event tuning, accepted artwork, movement speeds, action durations,
+display configuration and application-mode selection were preserved.
+
+Replay discrepancy: confirmed cause and correction
+--------------------------------------------------
+Several generator calls passed TWO stateful PRNG draws as C arguments, e.g.
+add_platform(builder, random_i16(...), random_i16(...), y). C does not specify
+which argument is evaluated first. This was compiler-dependent, not a bad PRNG
+or hardware running its clock too slowly. Reproduction seed 8035eeb5f01fec26,
+version 6, attempt 0: GCC generated a bridge spanning x=185..301; Clang gave
+x=191..300. PRNG states and graph counts still matched, hiding the discrepancy.
+Different physical layouts then changed routes and downstream event sequences.
+
+All such generator draws now use explicit statements, end before start, to
+preserve the established GCC/Linux reference layouts. Balance-duration/fall
+selection and falling-section seed/duration initializer draws were also made
+explicit. The PRNG algorithm, distributions and number of draws are unchanged.
+Generator version remains 6 because the reference grammar/layouts did not
+change. Old ESP32 binaries had an ambiguous v6 mapping; retain the old binary
+if trying to reproduce their exact behavior.
+
+Read-only diagnostic fingerprints now compare explicit integer fields rather
+than padded C structs. A world fingerprint covers seed/version/attempt and
+platform/ladder/navigation geometry; a runtime fingerprint covers all four
+PRNG states, worker positions/presence/jobs/routes/cargo, section progress,
+job/load slots and event/death counters. They are selected-field divergence
+detectors, NOT full-state serialization, collision-proof equality tests or a
+promise of replay across arbitrary software changes.
+
+Firmware samples at exact five-second simulation quanta AFTER job recycling.
+Formatting/UART remain in the existing low-priority logging task. The renderer's
+interpolated timestamp is deliberately not used for these comparisons.
+Viewer option: --replay-checkpoints. Comparison tool:
+  python3 components/building_clock/host/compare_builders_replay.py \
+    build/hardware_review/fixed_serial.log \
+    build/hardware_review/matched_host.log
+
+Actual corrected hardware run: root d33112872a0cbf32, split/bridge, attempt 0,
+dated demo 1984-10-26 14:37:00, normal automatic events. World hash ad02c84d,
+initial hash adc0251c, and ALL 119 five-second checkpoints through 595000 ms
+match the simulator. The run includes minute changes, construction, equipment,
+three completed retaliations/deaths and replacements. No forced event fixture.
+Five topology-family roots also match GCC versus Clang for 144 checkpoints and
+the endpoint PNG each over 12 natural minutes. Known-answer tests pin the
+formerly ambiguous bridge and initial/five-second runtime fingerprints.
+
+120-second retaliation timeout
+------------------------------
+Measured 120 natural simulated hours, 24 per topology family, without resets:
+  3436 completed/cancelled encounters; average 8.979 s, maximum 41.500 s.
+  2870 <=10 s; 483 in (10,20]; 73 in (20,30]; 10 in (30,60]; zero >60 s.
+  Longest RECOVER phase 34.300 s. Zero 120-second timeouts.
+An additional ten simulated hours, exact replay every 50 ms across all five
+families, pass ownership/conservation/navigation/hazard checks.
+
+The timeout is an upper safety bound, NOT a two-minute animation or sleep.
+Participants normally release in seconds. Rare longer encounters finish real
+cargo/rope travel or wait for afterlife before approaching. No evidence that
+the 120-second bound itself causes the measured throughput regression; keep
+it unchanged rather than cancel useful long encounters at an arbitrary 30 s.
+This finite sample cannot rule out a future blocked encounter holding workers
+until timeout. Such a case should be traced before changing this policy.
+
+Post-quiet throughput: remaining measured regression
+---------------------------------------------------
+The guard remains active and FAILS: 81/96 within 60 s, mean 52.984 s, maximum
+74.500 s. Matched committed baseline was 87/96, mean 51.811 s. These tests
+abruptly change the target after 15-22.75 s of quiet activity, with no minute-
+ahead forecast. They are not equivalent to natural prepared minute boundaries.
+
+New host diagnostics: test_building_clock_upkeep --diagnose prints per-root
+phase timing and drunk/balance/retaliation/upkeep worker exposure. The existing
+bottleneck tracer now accepts quiet time and initial minute after its seed.
+No diagnostic switch below is a firmware setting or proposed probability edit.
+Counterfactual A/Bs preserve the exact quiet-period starting state:
+  normal:                             81/96, mean 52.984 s, max 74.500 s
+  ignore drunken delay after target:  84/96, mean 52.523 s, max 68.600 s
+  no new upkeep/tea after target:      83/96, mean 52.416 s, max 65.750 s
+  no spontaneous balance opportunity: 78/96, mean 53.582 s, max 79.950 s
+Paths/random consumption diverge after each intervention; these effects are
+not additive and do not assign an independent cost to each feature.
+
+Two complete worker/job/section traces against the preserved committed source:
+  root 72db14d36a85161a, 18.250 s quiet, 14:38->14:39 (central machinery):
+    stable 63.750 -> 74.500 s; clearing finishes 19.100 -> 26.250 s;
+    recognizable 44.400 -> 54.500 s. Zero retaliation-claimed worker time.
+  root bd8e3a7a6ec62d9c, 16.750 s quiet, 14:31->14:32 (asymmetric loop):
+    stable 55.450 -> 64.350 s; clearing finishes 19.950 -> 24.000 s;
+    recognizable 43.700 -> 48.250 s. Zero retaliation-claimed worker time.
+Changed crew locations, actual transport/clearing and accepted slow drunken
+walking delay the dependency chain. This is not a two-minute revenge hold or
+a route failure/deadlock. No single clean correctness defect was demonstrated
+that explains the whole regression. Do not remove accepted activities, speed
+up workers or weaken the assertion to conceal it. Future logistics work should
+consider real worker availability/position and drunken travel ETA in dispatch.
+
+The established separate 32-root / 480-case benchmark is unchanged:
+fixed six 74/96, fixed nine 92/96, six plus normal relief 87/96 (90.6%).
+
+Actual hardware performance and memory
+--------------------------------------
+Two normal runs: 480 s before the portability correction, seed 8035eeb5f01fec26;
+600 s after, seed d33112872a0cbf32. Both randomly selected split/bridge worlds.
+They are DIFFERENT layouts/workloads, not a causal before/after speed benchmark.
+No reset during either capture, panic, simulation error, route failure, late
+catch-up pass or full-redraw fallback was recorded. No heap drift was observed.
+
+Corrected run, 119 log windows / 597.276 logged seconds:
+  active rebuilding windows without identical-frame skips: 30.7-33.4 FPS;
+  render window means 2.486-14.692 ms, largest render 34.962 ms;
+  largest simulation step 27.860 ms; window means 0.413-4.559 ms;
+  capture+lock maximum 20.924 ms; buffer wait maximum 17.646 ms;
+  longest submit interval in continuously changing rebuilding windows 62.665 ms;
+  262/19647 attempts (1.33%) exceeded the 30-ms frame budget.
+There is occasional pacing jitter; this is not perfect 30-ms delivery. Overall
+unique FPS falls to 7.3 in quiet windows because identical frames are skipped;
+the 411-ms all-window maximum submit gap must not be called a moving-animation
+stall without checking those skips. Before-correction active windows were
+30.8-33.4 FPS, max changing-window interval 59.180 ms, late attempts 0.49%.
+Different worlds prevent attributing that difference to the new diagnostics.
+
+Corrected run free memory: internal 87859 B, largest internal block 36864 B,
+PSRAM 6561296 B, all constant. Minimum free stacks: simulation 3056 B, renderer
+5388 B, logger 1560 B; startup task 1456 B. Simulation context stays 12448 host
+bytes. App-owned context +16 B (12600 -> 12616); one queued log record +16 B.
+Observed total free-memory differences are 32 B internal / 112 B PSRAM across
+these runs, including allocator/other setup effects; not a per-entity increase.
+Firmware 835200 -> 836928 B (+1728). No new framebuffer, simulation entity,
+heap allocation path or per-frame PRNG/physics work. Checksum work is bounded
+and runs once per five simulated seconds, not on every rendered frame.
+
+SDL inspection of the hardware-matched natural attack is in
+build/hardware_review/matched_attack.mp4 and attack_frames/ (100-ms native
+480x480 samples). Physical approach, accepted strikes/toppling, afterlife and
+replacement are intact. No camera feed is available: physical panel appearance,
+tearing/corruption and subjective smoothness still require visual confirmation.
+
+Verification / build environment / continuation
+-----------------------------------------------
+The final formatting-clean rebuild was flashed after the ten-minute capture.
+It is now running normal automatic-seed operation: ae972274961ce928, continuous-
+lower family, attempt 0. Its initial world/state and first three checkpoints
+through 15 s also match the viewer. This brief final startup is separate from
+the ten-minute d33112872a0cbf32 measurement run; it is not another long soak.
+
+Firmware builds and was flashed. Core CTest 23/24: sole failure is the existing
+post-quiet guard above; no assertion weakened. Viewer/render/tool tests 26/26.
+GCC and Clang pass fixed replay, generator and retaliation tests. All five
+12-minute compiler comparisons have matching checkpoints and PNGs. Formatting,
+ASCII and diff checks pass. Existing user sdkconfig remains byte-identical.
+
+A source-list reconfigure hit the external dependency cache's read-only fetch
+metadata. No global cache, installed dependency or external configuration was
+changed. A repository-local copy of the already pinned cache was used via
+IDF_COMPONENT_CACHE_PATH=.../build/hardware_review/component_cache. Neither
+dependencies.lock nor managed source versions changed. The exploratory manager-
+disabled build did not work because it omitted manifest dependency edges; it
+was not used for flashing. Final builds use the normal component manager.
+
+Evidence is grouped in build/hardware_review/: initial/fixed serial and flash
+logs, replay_comparison.json, matched_host.log, serial_metrics.json,
+measurements.json, retaliation_baseline.log, final_replay.log, quiet_*.log,
+baseline_*.log, worker/job CSVs, core/viewer/clang test logs and final_build.log.
+All changes remain uncommitted on buildclock. Next work is scheduling/logistics
+for the remaining abrupt post-quiet cases, not another frequency increase.

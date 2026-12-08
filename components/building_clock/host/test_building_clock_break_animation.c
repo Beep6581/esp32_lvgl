@@ -5,6 +5,7 @@
 #define main building_clock_viewer_main
 #include "building_clock_viewer.c"
 #undef main
+#include "building_clock_events.h"
 #include <assert.h>
 #include <limits.h>
 
@@ -281,12 +282,23 @@ static void test_real_throw_persists(building_clock_surface_t* renderer, SDL_Sur
     for (unsigned rollover = 0U; rollover < 2U; rollover++) {
         viewer_t viewer = {.root_seed = DEFAULT_SEED, .generator_version = BUILDING_CLOCK_GENERATOR_VERSION, .scenario = SCENARIO_STABLE};
         assert(reset_viewer(&viewer, true));
-        for (unsigned step = 0U; step < 60U; step++)
+        for (unsigned kind = 0U; kind < BUILDING_CLOCK_EVENT_COUNT; kind++)
+            viewer.simulation.incidental_due_ms[kind] = UINT64_MAX;
+        viewer.simulation.incident_policy.bottle_collisions = false;
+        building_clock_worker_t* drinker = &viewer.simulation.state.workers[5];
+        drinker->incidental_kind = BUILDING_CLOCK_EVENT_BOTTLE + 1U;
+        drinker->incidental_elapsed_ms = 0U;
+        drinker->behavior_timer_ms = 4000U;
+        drinker->state = BUILDING_CLOCK_WORKER_DRINK;
+        drinker->facing = BUILDING_CLOCK_FACING_RIGHT;
+        drinker->throw_forward = false;
+        for (unsigned step = 0U; step < 40U; step++)
             advance_viewer(&viewer, 50U);
         const building_clock_bottle_throw_t released = viewer.simulation.state.bottle_throws[5];
-        const uint32_t expected_release = 1000U + (BUILDING_CLOCK_BOTTLE_RELEASE_MS * 3U + 3U) / 4U;
+        const uint32_t expected_release = BUILDING_CLOCK_BOTTLE_RELEASE_MS;
         assert(released.direction == 1 && released.elapsed_ms == expected_release);
-        assert(viewer.simulation.state.workers[5].state != BUILDING_CLOCK_WORKER_DRINK);
+        building_clock_incidental_finish(&viewer.simulation, 5U, false);
+        drinker->state = BUILDING_CLOCK_WORKER_WATCH;
         if (rollover != 0U)
             assert(building_clock_simulation_set_time(&viewer.simulation, &viewer.world, 14U, 38U) == BUILDING_CLOCK_SIMULATION_OK);
         const bottle_landing_t landing = tossed_bottle_landing(&viewer.world, released.origin, released.direction);
@@ -759,12 +771,14 @@ static void test_retaliation_rollovers(void) {
             assert(building_clock_simulation_step(&viewer.simulation, &viewer.world, 50U).status == BUILDING_CLOCK_SIMULATION_OK);
         assert(!building_clock_simulation_transition_active(&viewer.simulation));
         assert(viewer.simulation.state.retaliation.phase == BUILDING_CLOCK_RETALIATION_IDLE && viewer.simulation.metrics.evacuation_failures == 0U);
-        assert(viewer.simulation.state.accident.deaths == after_death && viewer.simulation.state.accident.replacements == after_death);
-        assert(viewer.simulation.state.retaliation.cancelled == (after_death == 0U ? 1U : 0U));
+        /* These actors are on a roof outside the minute-units collapse area.
+         * Unrelated rollover must no longer cancel their committed encounter. */
+        assert(viewer.simulation.state.accident.deaths == 1U && viewer.simulation.state.accident.replacements == 1U);
+        assert(viewer.simulation.state.retaliation.cancelled == 0U);
         for (uint8_t id = 0U; id < viewer.simulation.state.worker_count; id++)
             assert(viewer.simulation.state.workers[id].route_purpose != BUILDING_CLOCK_WORKER_ROUTE_RETALIATION);
     }
-    puts("Generated-world rollovers during strikes and after death: safe cancellation/irreversible replacement, reconstruction completed");
+    puts("Generated-world unrelated rollovers during strikes and after death: encounter/replacement and reconstruction completed safely");
 }
 
 int main(int argc, char** argv) {

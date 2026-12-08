@@ -1,0 +1,504 @@
+Clock - Builders: event scheduling and frequency tuning
+======================================================
+2026-12-08. Uncommitted changes on buildclock, based on c797e90.
+Read this file for the new implementation. building_clock_event_probabilities.txt
+is the preserved historical review, not a description of the current worktree.
+
+Hardware follow-up: read docs/building_clock_hardware_review.txt first.
+The fixes below were flashed. Cross-compiler PRNG argument/initializer order
+was subsequently corrected; hardware and host now match 119 five-second replay
+checkpoints through 595 s. Current performance, timeout and post-quiet findings
+are in that report. Earlier measurements below remain historical evidence.
+
+Latest fix: platform meetings and pending afterlife
+--------------------------------------------------
+Both confirmed blockers from the observation below are now corrected. These
+fixes remain uncommitted and were subsequently flashed and verified; see the
+hardware follow-up above.
+
+meeting_platform() recognizes actual platform endpoints. On a shared platform,
+the target walks inward if necessary and the attacker walks to a separate
+position 16 units away; both stay at least eight units from its ends. Their
+normal platform movement performs every step. The strike waits until these
+local walks finish. A worker who arrives first holds their meeting position
+instead of falling into the ordinary idle/job-failure path. No new graph edges,
+teleporting, speed changes or persistent rendezvous state were introduced.
+
+A genuine eligible head hit can now record its normal 50% retaliation intention
+while an unrelated accident/afterlife owns the shared death slot. RECOVER holds
+the original two workers and waits for that slot to become idle before anger
+and approach. It never overwrites the preceding death or replacement. Local
+hazards, evacuation/preparation priority, original roster identity and the
+existing 120-second timeout still cancel the interaction. The probability and
+all animation/action durations remain unchanged.
+
+Tests cover shared endpoints at either side, near-endpoint approaches, a tight
+32-unit platform, bounded physical movement, 16-unit separation, genuine head
+hits during a third worker's afterlife, both physical replacements, and hazard
+or incarnation cancellation while waiting. Replay is byte-identical.
+
+Matched natural-operation observations, starting 14:37:
+  Six worlds x six minutes (five families plus the device's logged root):
+    completed attacks 9 -> 13; cancellations 3 -> 0;
+    zero-attack runs 1 -> 0. Before the fix two attacks were still active at
+    the endpoint; after it none were active. Counts are window observations,
+    not a paired comparison of individual random rolls after paths diverge.
+  Existing 15-world six-minute observer batch: completed attacks 19 -> 24;
+    zero-attack runs remain four. Probability still does not guarantee a
+    stabbing after every observed hit or in every short viewing window.
+  Thirty continuous hours, six hours/family, exact replay every 50 ms:
+    2015 deaths/replacements, 879 completed attacks, one cancelled intention;
+    all ownership, conservation, reservation and hazard invariants pass.
+
+SDL evidence: build/event_meeting_endpoint.mp4 (154-170 s) shows the previously
+cancelled central-family encounter. At 159.950 s both actors start walking in
+from x=461; at 160.250 s they are at x=437 and x=453 and begin striking. Death
+at 165.400 s and replacement at 167.350 s. build/event_meeting_wait.mp4
+(262-280 s) shows a real head hit accepted at 264 s during an unrelated
+afterlife, followed by recovery, attack and replacement. Consecutive native
+480x480 frames were inspected. No artwork change was needed.
+
+Normal 32-root throughput is unchanged: fixed-six 74/96, fixed-nine 92/96,
+six-plus-relief 87/96 within 60 seconds. The existing post-quiet guard remains
+failing at 81/96, mean 52984 ms and maximum 74500 ms (previous 53013/74500).
+Its assertion was NOT weakened. Core tests remain 22/23, viewer/render tests
+25/25; focused retaliation tests and firmware build pass, as do formatting and
+diff checks. Context remains 12448 host bytes; no added persistent allocation.
+Firmware binary grows by 272 bytes, 0xcbd70 -> 0xcbe80. Display/configuration
+and the user's existing sdkconfig bytes remain unchanged.
+
+Evidence: build/event_meeting_tests.log, event_meeting_core_tests.log,
+event_meeting_viewer_tests.log, event_meeting_idf_build.log,
+event_meeting_throughput.log, event_meeting_upkeep_line.log,
+event_meeting_demo{0,1,2}.log and event_meeting_replay.log. Same-seed host versus
+device timing discrepancy noted below was not resolved by these encounter
+fixes alone; the subsequent cross-compiler correction is in the hardware review.
+
+Historical observation after flashing the earlier follow-up (before this fix)
+---------------------------------------------------------------------------
+The follow-up below has now been flashed successfully. A passive serial capture
+of the user's running board found seed 2a6cfce310a68edc and one completed attack
+(started/completed/cancelled = 1/1/0), with seven deaths by about 411 simulated
+seconds. This proves an attack occurred, not that it was easy to notice.
+
+New investigation is diagnostic-only; no probabilities or gameplay changed.
+The SDL viewer now supports --trace-events to report real bottle hits, actor
+state, retaliation phase changes, deaths and replacements. Use --interpolate
+for firmware-like 50-ms stepping, including during headless fast-forward.
+
+Six natural six-minute runs from 1984-10-26 14:37:00, one representative world
+per family plus the device seed, produced 28 head hits. Read-only GDB traces
+classified five as blocked by the shared accident slot, one by another active
+retaliation, and one by missing head-hit recovery. Of 21 offers reaching the
+normal 50% roll, 14 were accepted: nine completed, three cancelled and two were
+still attacking at the six-minute endpoint. These small-window counts are not
+long-run frequency estimates. No test-only head-hit/100% trigger was used.
+
+Confirmed bug: accepted retaliation can fail solely because both actors stand
+at the same platform endpoint. meeting_platform() requires an eight-unit inset;
+plan_retaliation_approach() then falls back to a graph route between identical
+nodes, rejects its zero edges, and cancels. Seed a678d9daf251c133 reproduces:
+  156.250 s: worker 0's bottle hits worker 4's head; intent accepted.
+  159.250 s: recovered; anger begins, both at (461,108), platform ends at x=461.
+  159.950 s: approach fails and cancels; no attack.
+  284.700 s: worker 8 hits worker 6; intent accepted.
+  288.450 s: same endpoint cancellation.
+This world has five deaths but ZERO stabbings in six minutes. A continuous SDL
+sequence confirms the workers simply recover and resume work at that roof edge.
+The continuous-lower world also loses an accepted attack at endpoint (450,113).
+Source: building_clock_accidents.c meeting_platform(),
+plan_retaliation_approach(), and the ANGRY branch in retaliation_step().
+
+Separate confirmed suppression: offer_retaliation() rejects a genuine head hit
+if accident.phase != IDLE, including an unrelated worker's AFTERMATH/afterlife.
+The opportunity is discarded, not remembered until the shared slot is free.
+Local safety and the ordinary 50% roll reduce the final rate further. Thus
+multiple visible head hits need not imply multiple attempted confrontations.
+
+SDL inspection of device-seed natural operation DID show successful repeated
+strikes, blood, toppling, death and replacement. Its first host attack begins
+at 41.100 s and death occurs at 44.550 s. Across 12 host minutes there are eight
+completed attacks. This is NOT a byte-exact replay of the board: host event
+timings/counts differ from the live counters despite matching the logged root
+seed and demo start. Cause of that discrepancy is not established by this
+investigation; do not assume seed alone proves a matching hardware trajectory.
+
+Recommended next corrections, not implemented: choose safe separated meeting
+positions on the actual shared platform (including endpoint starts); retain an
+eligible intent through an unrelated aftermath rather than dropping the hit.
+Preserve actual hazard/evacuation priorities and original-worker identity.
+Do not raise probabilities first to hide these lost opportunities.
+
+Evidence: build/event_observation_gates_<seed>.log (exact rejection/cancel
+branches), event_observation_natural.log (12 minutes),
+event_observation_device.log (passive serial), event_observation_attack.mp4
+(35-47 s) and event_observation_cancelled.mp4 (154-163 s), with 100-ms native
+480x480 frame sequences alongside. All 25 viewer tests and three focused
+balance/retaliation/event tests pass. Trace on/off produces byte-identical
+12-minute endpoint PNGs. No firmware behavior change, commit or reflash here.
+
+Latest follow-up: committed confrontations and local accident access
+-------------------------------------------------------------------
+The earlier candidate below was flashed on request. The user watched more than
+six minutes with neither death nor stabbing. Matched six-minute host tests
+reproduced that possibility: 1/15 worlds had zero deaths, 7/15 zero attacks.
+The following changes were built and then flashed; they remain uncommitted.
+
+An accepted genuine head-hit retaliation now claims BOTH original roster
+incarnations immediately, including while the hit worker recovers. Normal job
+dispatch, nearby-worker preference, new upkeep/cart tasks, advance positioning
+and optional rope tending cannot recruit them. Ordinary work is cancelled at a
+safe real platform, using existing job/section/tool cleanup. An occupied edge,
+rope, carried delivery, crane/lift operation or active trolley job finishes its
+safe handoff first. Rope builders do not collect another kit or chain into a
+fresh section; unused carried kits return through the existing staging cleanup.
+There is no teleporting off ladders/ropes, deleting carried cargo or substituting
+a replacement worker for the original thrower.
+
+The target faces the attacker while waiting and through the approach, using
+the existing watch/defensive poses. After both disengage, normal anger, physical
+approach, attack, death, opaque afterlife and replacement behavior is unchanged.
+Overall intent timeout is now 120 s rather than 30 s. Actual local danger,
+evacuation/preposition priority, invalid identity/route or timeout still cancels.
+An accepted interaction also gets first use of the shared aftermath slot;
+automatic falls stay due rather than killing a third worker during recovery
+and cancelling the pending confrontation. Already pending physical edge falls
+retain their normal outcome/safety handling. New spontaneous balance events
+do not distract claimed participants. Retaliation probability remains 500/1000;
+no fabricated contacts or new random retaliation trigger was added.
+
+Actual local hazard checks are now separate from the broader incidental-break
+work-front reservation. Incidents no longer treat every point above/below a
+rebuilding digit as dangerous. Real current/forecast collapse envelopes and
+each actual route segment remain checked. Ledge inspections no longer require
+the whole screen to be stable or unprepared. They cancel for LOCAL danger and
+yield to ready construction jobs; cancellation waits for an occupied edge to
+finish rather than snapping a climber back. Existing ordinary breaks continue
+to protect the local construction crew as before.
+
+Matched tests against the previously flashed candidate:
+  15 worlds (three/family), six natural minutes starting 23:58:
+    deaths 42 -> 76; zero-death runs 1 -> 0;
+    completed attacks 12 -> 14; zero-attack runs 7 -> 5.
+  Separate 15-world six-minute test starting 14:37 (firmware demo start):
+    76 deaths, 19 attacks; zero-death runs 0, zero-attack runs 4.
+  These are observations, not promises that every six-minute window has an
+  attack. The exact random boot seed running on the device was not available
+  from the old periodic log, so these are not claimed as that device's replay.
+
+Final 360-hour batch, 15 worlds / 24 continuous hours each, same seed set:
+  deaths 13092 -> 21056 (mean 98.99 -> 61.55 seconds between actual deaths);
+  attacks 4795 -> 7235 (mean 270.28 -> 179.13 seconds);
+  accepted intentions 9752, completed 7235, cancelled 2514, three still active;
+  13821 completed fall deaths, 10507 heaven and 10549 hell fates;
+  21056 physical replacements completed, four fall approaches safely aborted.
+  All ownership, conservation, reservation and hazard checks passed. Additional
+  12-hour central-family replay was byte-identical every 50 ms.
+  No run resets or forced completion. Requested stabbing/death interval targets
+  are still not fully achieved, despite the improvement.
+
+The normal-relief 32-root construction benchmark remains 87/96 within 60 s;
+fixed six remains 74/96, fixed nine remains 92/96. The known post-quiet guard
+still fails at 81/96, versus 81/96 in the flashed candidate. Mean moves from
+52.909 to 53.013 s, maximum 72.800 to 74.500 s. No timeouts or evacuation
+failures; its assertion was not weakened. Core tests remain 22/23 passing,
+with that sole statistical guard failure. All 25 viewer/render tests pass.
+New tests verify safe job cancellation, no redispatch during recovery, facing,
+cargo deferral without deletion, work resumption, local hazards, roster identity
+and unrelated rollovers during a confrontation. Balance-only/fall-only fixtures
+explicitly disable retaliation so their ownership expectations remain isolated.
+
+SDL inspection: build/event_commitment_visual.mp4, 100-ms frames on the native
+480x480 renderer. Actual immediate-test sequence: hit at 0.3 s, recovery ends
+3.0 s, physical approach 3.7-4.1 s, death at 8.0 s, replacement at 10.0 s.
+Consecutive approach frames show the target turned toward the arriving attacker.
+Accepted artwork is unchanged. No extra simulation record/array or allocation;
+context remains 12448 host bytes. The existing one-record low-priority serial
+logging queue now also reports seed, death count, retaliation starts/completions/
+cancellations, phase and actor IDs every five seconds. No serial work was added
+to the simulation or rendering critical path.
+
+Evidence: build/event_review/commitment_final_r{0,1,2}.log,
+commitment_final_replay.log, commitment_short{0,1,2}.log (23:58),
+commitment_demo{0,1,2}.log (14:37); build/event_commitment_throughput_final.log,
+event_commitment_upkeep_final.log, event_commitment_tests.log,
+event_commitment_viewer_tests.log and event_commitment_idf_build.log.
+The observer now accepts --start-hhmm 1437; default remains 2358.
+Firmware build, strict host compilation, formatting and diff checks pass.
+The existing user sdkconfig edit remains byte-for-byte unchanged.
+
+Earlier candidate: implementation and measurements before this follow-up
+=======================================================================
+The sections below preserve the previously flashed candidate's measurements;
+the follow-up above supersedes its 30-second timeout, construction-wide ledge
+inspection veto, incident work-front exclusion and free-worker waiting policy.
+
+Status and important tradeoffs
+------------------------------
+Incidental activities no longer require a completely stable screen. They can
+continue beside unrelated construction, but must yield to local hazards,
+forecast evacuation/prepositioning and actual useful job assignments.
+
+The requested intervals are objectives, NOT guarantees or periodic schedules.
+In particular, impacts need real bottle trajectories, retaliation needs a real
+head hit and both original workers, and falls need a suitable ledge and landing.
+The requested death/afterlife rates imply a replacement roughly every 30-45 s.
+That is a substantial increase in workforce disruption, not a cosmetic setting.
+The implementation does not invent collisions, unsafe landings or arbitrary
+victims to meet a histogram. Several targets remain unmet. See measurements below.
+
+Implementation and tuning boundary
+----------------------------------
+components/building_clock/building_clock_upkeep.c:
+  building_clock_event_defaults is the single editable default tuning table.
+  Its public shape is in include/building_clock_events.h. It owns site-level
+  opportunities, work durations and the existing nested incident-policy defaults.
+  There is no generic event engine, heap queue or extra task/timer.
+
+  Bottle/smoke/rest/tea mean opportunity gaps: 7500 ms each.
+  Sweep/tighten/tools: 15000 ms each; paired plans: 22500 ms; idle turns: 3500 ms.
+  These deadlines are PER SCREEN, not multiplied by worker count. A successful
+  admission draws a fresh uniform integer gap, mean +/-25%. Unsafe/busy events
+  stay due, without accumulating an unbounded queue or consuming random rolls.
+  Zero in the ambient interval table disables that activity's timer.
+  Oldest due event wins within break and upkeep groups, with stable enum tie
+  breaking. This avoids permanently favoring drinking/tea over rest/plans.
+
+  Each break retains the accepted 4-second animation. Tea is real bench work,
+  not a bottle throw. Upkeep work lasts 3400 ms, paired work 4200 ms, tool pickup
+  and putdown 650 ms each. Travel still uses normal speed, including one-third
+  drunken walking. Tools are fetched/carried/returned, not teleported home.
+  Plans require two actual local workers. An occupied bench is not silently
+  replaced by a fake survey. Sweeping now visits remaining dirty patches instead
+  of repeatedly sweeping the first already-clean patch.
+
+  Explicit per-worker activity claims distinguish starts, completions and
+  cancellations. The corresponding bounded site counters are diagnostic state;
+  they do not themselves drive scheduling or emit runtime logging.
+
+Local safety / work priority
+----------------------------
+building_clock_incidental_path_safe() rejects active/forthcoming collapse
+regions, evacuation routes and positioned advance-clearers. A rebuilding digit's
+work-halo horizontal strip also protects its roof/service crew after the collapse
+hazard has cleared. Other columns remain available. This deliberately conservative
+local work-front rule is not a global "construction anywhere" veto.
+
+Active upkeep is preempted for nearby compatible work only when normal dispatch
+actually succeeds in assigning a real job. Checking capability alone recreated
+the old start/cancel churn for inaccessible or already-contended jobs. Dispatch
+is checked at most every 250 ms for an upkeep worker with ready work within 96
+design units. Interrupted workers retain their physical positions and walk back
+to the existing route anchor; assigned routes are not invalidated by reanchoring.
+Tool/partner claims are cleaned on interruption. Construction durations, movement
+speeds, generated geometry, crew capacities and display configuration are unchanged.
+
+Incidents, fate and stories
+---------------------------
+Default nested incident policy:
+  spontaneous balance mean 22500 ms (+/-20%); recovery 2000-3000 ms;
+  edge distance 10; spontaneous edge fall 120/1000;
+  physical bottle-hit edge fall 650/1000; bottle collisions enabled;
+  retaliation offer 500/1000 of eligible real head hits (previously 20/1000).
+The existing incidents_set_policy()/accidents_set_interval() APIs still work;
+zero disables their corresponding automatic opportunities.
+
+Drunken exposure still doubles applicable spontaneous opportunities. Physical
+hits instead double the conditional edge-fall risk, capped at 950/1000. These
+links are NOT multiplied twice. Neither mechanism bypasses physical fall geometry,
+cargo/equipment ownership or evacuation safety. Forward/backward throws remain
+equiprobable; automatic heaven/hell remains an equiprobable seed bit. Recovery,
+attack, death and replacement artwork/timing are unchanged.
+
+Automatic fatal-fall mean opportunity gap is 50000 ms (+/-20%), not an assertion
+of one death every 50 seconds. Actual aftermath/replacement and eligibility add
+delay. If a quiet free crew is not near a suitable ledge, one low-priority real
+inspection job can send a worker to a reachable, geometrically valid ledge.
+This never starts during construction or forecast preparation, is cancelled when
+those begin, and its tracked job slot is explicitly recycled. There is no forced
+fall through an unsafe column and no coordinate reset to manufacture a victim.
+
+Retaliation recovery now waits for both original workers to become free instead
+of cancelling merely because unrelated work exists. It retains the existing
+30-second overall timeout, roster-incarnation checks, real walk/climb approach,
+single aftermath slot and ownership cleanup. Actual local danger, unsafe next
+route segment, replacement, lost ownership or timeout still cancels it.
+
+Cat/mouse uses a uniform 180-300 s start-to-start interval (mean 240 s), with
+normal one-second retry if a safe cheese-drop opportunity is unavailable.
+Stories do not overlap, and construction/clock changes do not reset their story.
+
+Head-impact investigation
+--------------------------
+The old broad catch rectangle and early trajectory contact classified 98.25% of
+hits as heads. New head/helmet bounds are x +/-4, feet-relative y -19..-12;
+body/arms x +/-7, y -11..0, with the existing resting crouch offset. These include
+the bottle footprint margin. The same 5-ms swept physical trajectory/interpolated
+worker positions decide the contact; classification is not a random relabel.
+The unchanged high, short bottle arc still genuinely favors heads. Dedicated
+body/head tests and the viewer's immediate head-hit fixture now use separations
+consistent with these anatomical bounds (20 units for a same-level head hit,
+not the old catch-all 30). Renderer art and bottle trajectories are unchanged.
+
+Measurements and reproduction
+------------------------------
+See release_r0.log, release_r1.log and release_r2.log in build/event_review:
+15 worlds, three per family, 24 naturally advancing hours each = 360 site-hours.
+Same seed selection and wall-clock observer as the historical review; forecast
+preparation ON, six initial workers and normal relief up to nine. No minute resets.
+Historical baseline frequencies cover 1080 hours, not a falsely matched 360-hour
+before/after trace. The additional replay is excluded from all frequency totals.
+
+cmake -S components/building_clock/test -B build/event_review \
+  -DBUILDING_CLOCK_EVENT_COVERAGE=ON
+cmake --build build/event_review -j4
+GCOV_PREFIX="$PWD/build/event_review/coverage_example" \
+  build/event_review/building_clock_event_review --minutes 1440 --replica 0
+Repeat replicas 1 and 2. --world 0..4 selects a family; --replay checks every
+50-ms state byte; --trace prints selected event diagnostics. EVENT rows are the
+authoritative admission/completion/cancellation counts. Legacy IDLE/UPKEEP rows
+are pose/worker-episode observations and are NOT equivalent site-event counts.
+
+Measured site-wide means, FINAL source (seconds between starts unless noted):
+
+Event                         Requested       Observed
+Bottle drink                  5-10            10.82 (14.50 between completions)
+Smoking                       5-10            10.83 (14.56 completed)
+Rest                          5-10            10.83 (14.45 completed)
+Tea                           5-10            14.81 (16.02 completed)
+Stationary deliberate turn    2-5              4.49
+Sweeping                     10-20            45.86 (58.76 completed)
+Tightening                   10-20            27.60 (38.90 completed)
+Tool service                 10-20            21.75 (30.80 completed)
+Paired drawing review        15-30            99.34 (125.91 completed)
+Actual bottle impact         10-20            39.73
+Spontaneous balance loss     15-30            20.34
+Fatal fall, completed        60-90           156.20
+Retaliation, completed       60-90           270.28
+Death, all causes            30-45            98.99
+Heaven fate / angel          60-90           196.63
+Hell fate / demon            60-90           199.35
+Cat/mouse story starts      180-300          239.51
+
+World variation is material, not rounding noise: bottle/smoke/rest mean starts
+range roughly 9.6-13.4 s; sweeping 22.9-126.1 s; paired reviews 59.0-179.6 s;
+idle deliberate turns 4.1-5.3 s. These are per-world means, not bounds on gaps.
+No percentile or exact periodic guarantee is implied.
+
+Authoritative totals:
+  bottle/smoke/rest admissions: 119831 / 119677 / 119636;
+  completed: 89366 / 89020 / 89688; cancelled: 30462 / 30654 / 29946.
+  tea: 87515 started, 80912 completed, 6601 cancelled;
+  sweep: 28257 / 22054 / 6201; tighten: 46962 / 33320 / 13642;
+  tools: 59595 / 42082 / 17510; paired plans: 13046 / 10293 / 2752.
+  Endpoint differences are genuinely active claims, not silently completed work.
+
+  106678 actual released bottles: 53395 forward, 53283 backward; 32616 impacts,
+  27719 head impacts = 84.99% heads (baseline 98.25%). Fewer throws actually
+  hit than in the old broad hitbox: 30.57% versus baseline 48.92%.
+  A drink admission is not a guaranteed throw if work interrupts its windup.
+  63713 spontaneous balance episodes; 88015 total balance episodes.
+  Physical impacts can still be ineligible for balance because of local safety.
+
+  9439 retaliation intentions: 4795 completed, 4643 cancelled, 1 still pending.
+  This is no longer the baseline's 34 intentions / zero attacks. But an offer's
+  50% conditional roll is emphatically NOT a 50% chance of death on every hit.
+  13095 death-sequence starts, 13092 actual deaths, 13089 visible replacements,
+  3 safely aborted approaches. Fatal falls account for 8297 completed deaths;
+  the other 4795 deaths are retaliation. Angel/devil fates: 6591 / 6501.
+
+  5972 animal trigger attempts, 5411 stories started, 5404 completed, zero
+  cancellations, 5408 cheese meals. Seven stories are still in flight; no drain
+  or reset was used to inflate the completion count.
+
+Interpretation: the timers now work and maintenance/reviews actually complete.
+They do NOT make all requested frequencies achievable with current local
+tool/bench/pair availability and construction priority. Safe ledge opportunities
+remain very uneven. Raising conditional percentages cannot produce missing
+physical contacts or landings. This is a partially met tuning objective, not a
+claim that the entire requested interval table has been achieved.
+
+Visual inspection
+------------------
+The same shared SDL/RGB565 renderer was run through a 120-second quiet sequence
+(twin towers seed 811f470770313572) and a 240-second natural-clock sequence
+(asymmetric loop seed 6a09e667f3bcc909). Consecutive native-scale frames were
+inspected, including simultaneous roof construction and unrelated ground activity.
+Existing smoking/drinking gestures, benches, carried tools and independent ropes
+remain recognizable. No new artwork or modern effects were introduced.
+Site activity is less synchronized, but sparse layouts and scarce paired review
+opportunities remain visible limitations; these are not solved by a timer alone.
+Artifacts (generated, not committed): build/event_visual/release_stable.mp4,
+release_continuous.mp4 and release_stable_consecutive.png. Earlier exploratory
+captures use earlier tuning sequences and are not the final frequency sample.
+
+Verification, resource cost and regressions
+-------------------------------------------
+Final 360-hour batch: all 15 worlds passed the existing per-second ownership,
+navigation, debris conservation, job/load/section and evacuation checks. No
+minute resets or forced completion. An additional 12-hour central-family run
+was byte-identical at every 50-ms simulation/clock step with an independent
+replay. Existing 2-hour per-family continuous-test drains also emptied real
+recovery inventories through normal physical operation.
+
+Core CTest: 22/23 pass. The ONE remaining failure is the existing post-quiet
+throughput assertion, not an ignored correctness/ownership failure. It is left
+failing rather than weakening the guard:
+  matched committed baseline: 87/96 <=60 s, mean 51.811 s, max 71.750 s;
+  tuned worktree:             81/96 <=60 s, mean 52.909 s, max 72.800 s.
+  No timeout, evacuation failure or invalid-reference failure in those cases.
+  Mean time regresses 2.1%; the fraction inside the threshold regresses 6.25 pp.
+  These are abrupt rollovers after 15-22.75 s of quiet activity, without forecast
+  preparation. Extra incidental movement, risk and interruption change the
+  starting state. An earlier diagnostic disabling spontaneous balance recovered
+  only one case; balance alone does not explain the regression. Do not label
+  that exploratory A/B as a final-source causal attribution.
+
+Separate established matched 32-root / 480-case throughput benchmark:
+  six workers plus normal relief: baseline 85/96 -> tuned 87/96 (90.6%) single
+  digits stable within 60 s; nine-worker crew 91/96 -> 92/96;
+  fixed six-worker crew 71/96 -> 74/96. No construction timeout.
+  The committed baseline itself failed that benchmark's >=90% relief assertion;
+  the tuned run passes it. This does not cancel the post-quiet regression.
+
+All 25 SDL/render/viewer tests pass, including the corrected physical immediate
+head-hit scenario across all five family seeds and the real throw persistence
+test. New focused event tests cover one admission per screen, blocked safety
+without random consumption, unrelated construction, fair paired admission,
+interruptions and tool/partner cleanup. Construction-only ownership fixtures
+explicitly disable automatic ledge-inspection jobs; natural continuous tests
+keep the full event model enabled. Old global-veto/slot-parity expectations
+were replaced rather than preserving the behavior being intentionally changed.
+
+ESP-IDF build passes with the current local configuration; no flash performed.
+The user's pre-existing sdkconfig contents/hash remain unchanged. No LCD,
+buffering, refresh, cache, PSRAM, renderer or task configuration changes.
+
+Measured host sizeof: simulation context 12264 -> 12448 bytes (+184, 1.5%);
+worker 352, semantic state 11296, scene snapshot 12096 bytes unchanged.
+Nine deadlines, three arrays of nine counters and one tracked inspection slot
+account for the increase. Fixed capacities unchanged; no simulation allocation.
+
+Matched host 50-ms-call profiling uses the existing continuous harness, 2 h
+per family, excluding invariant checks from the primary simulation timer.
+Final-source means were 12.4-20.8 us versus baseline 7.0-9.0 us; p95 buckets
+were <20..110 us versus <15 us. Worst samples 0.758-1.568 ms versus
+0.664-1.146 ms. These are noisy desktop measurements, NOT ESP32 latency
+estimates. Final-source results are in
+build/event_review/cpu_release.log; baseline in build/event_baseline/cpu.log.
+More real activity plus local eligibility/dispatch adds measurable work.
+The existing renderer is unchanged; hardware frame pacing was not reprofiled.
+
+Strict host compilation, clang-format, ASCII-source and git diff --check are
+part of the final verification. No available tool exposes remaining Codex
+allowance; it was not claimed to have been checked. Nothing was committed.
+
+Recommended next decision
+-------------------------
+Review the visible density before pushing every nominal mean lower. Main
+remaining constraints are real local tool/bench capacity, available pairs,
+interrupted actions and geometry-dependent ledges/hit trajectories. Shorter
+timers cannot guarantee all requested screen-level outcomes. Further increasing
+violent-event density or changing the site logistics would be a separate tuning
+decision, not a harmless probability-only edit. Keep the failed post-quiet
+performance guard visible; do not lower its threshold to disguise a regression.

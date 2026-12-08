@@ -231,7 +231,7 @@ static void describe_world(const building_clock_world_t* world) {
 
 int main(int argc, char** argv) {
     const bool rollover = argc > 1 && strcmp(argv[1], "rollover") == 0;
-    require(argc <= 4 && (argc < 2 || rollover || strcmp(argv[1], "single") == 0), "usage: trace single|rollover [output-prefix [root-seed]]");
+    require(argc <= 6 && (argc < 2 || rollover || strcmp(argv[1], "single") == 0), "usage: trace single|rollover [output-prefix [root-seed [quiet-ms [initial-minute]]]]");
     const uint64_t seed = argc > 3 ? strtoull(argv[3], NULL, 0) : UINT64_C(0x6a09e667f3bcc909);
     const char* prefix = argc > 2 && strcmp(argv[2], "-") != 0 ? argv[2] : NULL;
     building_clock_world_t world;
@@ -240,9 +240,15 @@ int main(int argc, char** argv) {
     const building_clock_world_t original_world = world;
     building_clock_simulation_t simulation;
     require(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK, "simulation initialization");
-    require(building_clock_simulation_set_time(&simulation, &world, 14U, rollover ? 59U : 37U) == BUILDING_CLOCK_SIMULATION_OK, "initial time");
+    const uint8_t initial_minute = argc > 5 ? (uint8_t)strtoul(argv[5], NULL, 0) : 37U;
+    require(initial_minute < 59U, "single-digit initial minute below 59");
+    require(building_clock_simulation_set_time(&simulation, &world, 14U, rollover ? 59U : initial_minute) == BUILDING_CLOCK_SIMULATION_OK, "initial time");
     simulation.state.date = (building_clock_date_t){.year = 1984U, .month = 10U, .day = 26U, .weekday = 5U};
-    require(building_clock_simulation_set_time(&simulation, &world, rollover ? 15U : 14U, rollover ? 0U : 38U) == BUILDING_CLOCK_SIMULATION_OK, "target time");
+    const uint32_t quiet_ms = argc > 4 ? (uint32_t)strtoul(argv[4], NULL, 0) : 0U;
+    require(quiet_ms <= 600000U && quiet_ms % 50U == 0U, "bounded quiet time in 50-ms quanta");
+    for (uint32_t ms = 0U; ms < quiet_ms; ms += 50U)
+        require(building_clock_simulation_step(&simulation, &world, 50U).status == BUILDING_CLOCK_SIMULATION_OK, "quiet preparation");
+    require(building_clock_simulation_set_time(&simulation, &world, rollover ? 15U : 14U, rollover ? 0U : (uint8_t)(initial_minute + 1U)) == BUILDING_CLOCK_SIMULATION_OK, "target time");
     building_clock_simulation_t replay = simulation;
     FILE* workers = open_csv(
         prefix, "workers",

@@ -4,6 +4,7 @@
 #include "building_clock_clock.h"
 #include "building_clock_generator.h"
 #include "building_clock_render.h"
+#include "building_clock_replay.h"
 #include "building_clock_seed.h"
 #include "building_clock_world_selection.h"
 #include "display.h"
@@ -54,6 +55,11 @@ typedef struct {
     int32_t utc_offset;
     uint64_t site_ms;
     uint32_t completed, route_failures;
+    uint64_t root_seed;
+    uint64_t replay_ms;
+    uint32_t replay_hash;
+    uint32_t deaths, retaliation_started, retaliation_completed, retaliation_cancelled;
+    uint8_t retaliation_phase, attacker, target;
     uint8_t workers, jobs, loads, current_hour, current_minute, target_hour, target_minute, phases[4], falling, debris;
 } builders_log_record_t;
 
@@ -75,6 +81,8 @@ typedef struct {
     unsigned sample_index;
     simulation_metrics_t metrics;
     int64_t started_us;
+    uint64_t replay_ms;
+    uint32_t replay_hash;
 } builders_app_t;
 
 /* Kept off both task stacks. Only the selected app mode compiles this BSS.
@@ -112,6 +120,9 @@ static void log_task(void* argument) {
             ESP_LOGI(TAG, "site: ms=%" PRIu64 " clock=%02u:%02u:%02u current=%02u:%02u target=%02u:%02u phases=%u/%u/%u/%u falling=%u debris=%u completed=%" PRIu32 " routes-failed=%" PRIu32,
                      r.site_ms, civil.hour, civil.minute, civil.second, r.current_hour, r.current_minute, r.target_hour, r.target_minute, r.phases[0], r.phases[1], r.phases[2], r.phases[3], r.falling,
                      r.debris, r.completed, r.route_failures);
+        ESP_LOGI(TAG, "events: seed=%016" PRIx64 " deaths=%" PRIu32 " retaliation(started/completed/cancelled)=%" PRIu32 "/%" PRIu32 "/%" PRIu32 " phase=%u actors=%u->%u", r.root_seed, r.deaths,
+                 r.retaliation_started, r.retaliation_completed, r.retaliation_cancelled, r.retaliation_phase, r.attacker, r.target);
+        ESP_LOGI(TAG, "replay: ms=%" PRIu64 " state=%08" PRIx32, r.replay_ms, r.replay_hash);
     }
 }
 
@@ -242,6 +253,10 @@ static void simulation_task(void* argument) {
                 }
                 next_recycle_ms = app->simulation.state.elapsed_ms + 1000U;
             }
+            if (app->simulation.state.elapsed_ms % 5000U == 0U) {
+                app->replay_ms = app->simulation.state.elapsed_ms;
+                app->replay_hash = building_clock_replay_state_hash(&app->simulation);
+            }
             const unsigned next_sample = app->sample_index ^ 1U;
             if (building_clock_scene_capture(&app->external->world, &app->simulation, &app->external->samples[next_sample]) == BUILDING_CLOCK_SCENE_OK)
                 app->sample_index = next_sample;
@@ -291,6 +306,8 @@ static void render_task(void* argument) {
         const simulation_metrics_t sim = app->metrics;
         const int64_t utc_ms = app->clock.utc_ms;
         const int32_t offset = app->clock.utc_offset_seconds;
+        const uint64_t replay_ms = app->replay_ms;
+        const uint32_t replay_hash = app->replay_hash;
         if (log_due)
             app->metrics.window_worst_us = 0;
         xSemaphoreGive(app->mutex);
@@ -375,6 +392,16 @@ static void render_task(void* argument) {
                 .site_ms = state->elapsed_ms,
                 .completed = app->external->scene.metrics.digits_completed,
                 .route_failures = app->external->scene.metrics.route_failures,
+                .root_seed = app->external->world.replay.root_seed,
+                .replay_ms = replay_ms,
+                .replay_hash = replay_hash,
+                .deaths = state->accident.deaths,
+                .retaliation_started = state->retaliation.started,
+                .retaliation_completed = state->retaliation.completed,
+                .retaliation_cancelled = state->retaliation.cancelled,
+                .retaliation_phase = (uint8_t)state->retaliation.phase,
+                .attacker = state->retaliation.attacker_id,
+                .target = state->retaliation.thrower_id,
                 .workers = state->worker_count,
                 .jobs = state->used_job_slot_count,
                 .loads = state->used_load_slot_count,
@@ -461,6 +488,8 @@ static esp_err_t initialize_app(builders_app_t* app, esp_lcd_panel_handle_t pane
         ESP_LOGW(TAG, "system time unset: running dated demo until valid system time is supplied");
 #endif
     }
+    const uint32_t initial_hash = building_clock_replay_state_hash(&app->simulation);
+    app->replay_hash = initial_hash;
     app->panel = panel;
     ESP_RETURN_ON_ERROR(esp_lcd_rgb_panel_get_frame_buffer(panel, 2, (void**)&app->buffers[0], (void**)&app->buffers[1]), TAG, "framebuffers");
     app->mutex = xSemaphoreCreateMutex();
@@ -520,6 +549,7 @@ static esp_err_t initialize_app(builders_app_t* app, esp_lcd_panel_handle_t pane
              CONFIG_BUILDERS_RENDER_PERIOD_MS, (unsigned)sizeof(*app), (unsigned)sizeof(*app->external), (unsigned)sizeof(*app->render_cache), BUILDERS_STACK_BYTES, BUILDERS_LOG_STACK_BYTES,
              app->buffers[0], app->buffers[1]);
     ESP_LOGI(TAG, "startup task minimum free stack=%u B", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    ESP_LOGI(TAG, "replay: world=%08" PRIx32 " initial=%08" PRIx32, building_clock_replay_world_hash(&app->external->world), initial_hash);
     const display_rgb_timing_t* lcd = display_get_rgb_timing();
     ESP_LOGI(TAG, "LCD timing=%s PCLK=%" PRIu32 "Hz", lcd->name, lcd->timing.pclk_hz);
     return ESP_OK;

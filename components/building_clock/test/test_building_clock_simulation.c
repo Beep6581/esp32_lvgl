@@ -1,3 +1,5 @@
+#include "building_clock_accidents.h"
+#include "building_clock_events.h"
 #include "building_clock_generator.h"
 #include "building_clock_simulation.h"
 #include "building_clock_world_selection.h"
@@ -171,31 +173,37 @@ static void test_drinking_opportunities(void) {
     building_clock_simulation_t s;
     expect_true(building_clock_simulation_init(&s, &world, 2U) == BUILDING_CLOCK_SIMULATION_OK, "bottle fixture initializes");
     s.state.clock_initialized = true;
-    /* No platforms/upkeep in this fixture: isolate the fallback break policy. */
+    building_clock_incident_policy_t policy = s.incident_policy;
+    policy.balance_interval_ms = 0U;
+    policy.bottle_collisions = false;
+    expect_true(building_clock_incidents_set_policy(&s, &policy) && building_clock_accidents_set_interval(&s, 0U), "bottle admission isolates collision and fatal policies");
+    world.platform_count = 1U;
+    world.platforms[0] = (building_clock_platform_t){.x_start = 0, .x_end = 80, .surface_y = 100};
+    /* Isolate admission and real bottle release from other site activities. */
+    for (unsigned kind = 0U; kind < BUILDING_CLOCK_EVENT_COUNT; kind++)
+        s.incidental_due_ms[kind] = UINT64_MAX;
     unsigned releases = 0U, forward = 0U;
     for (unsigned round = 0U; round < 8U; round++) {
+        s.incidental_due_ms[BUILDING_CLOCK_EVENT_BOTTLE] = s.state.elapsed_ms;
         s.state.workers[1].behavior_timer_ms = 950U;
         s.state.workers[1].state = BUILDING_CLOCK_WORKER_IDLE;
-        const building_clock_bottle_throw_t before = s.state.bottle_throws[1];
+        const uint64_t before = s.state.bottle_throws[0].elapsed_ms > s.state.bottle_throws[1].elapsed_ms ? s.state.bottle_throws[0].elapsed_ms : s.state.bottle_throws[1].elapsed_ms;
         building_clock_simulation_t replay = s;
-        for (unsigned step = 0U; step < 40U; step++) {
-            const building_clock_facing_t facing = s.state.workers[1].facing;
-            const uint32_t previous = s.state.workers[1].behavior_timer_ms;
+        for (unsigned step = 0U; step < 82U; step++) {
             (void)building_clock_simulation_step(&s, &world, 50U);
             (void)building_clock_simulation_step(&replay, &world, 50U);
             expect_true(memcmp(&s, &replay, sizeof(s)) == 0, "break choices, throws and drunken status replay identically");
-            if (previous < 2600U && s.state.workers[1].behavior_timer_ms >= 2600U)
-                expect_true(facing != s.state.workers[1].facing, "standing worker looks around after the bottle has left the hand");
         }
-        const bool released = memcmp(&before, &s.state.bottle_throws[1], sizeof(before)) != 0;
-        expect_true(released == ((round & 1U) == 0U), "exactly alternate bottle opportunities become non-drinking breaks, including interrupted slot resets");
+        const unsigned owner = s.state.bottle_throws[0].elapsed_ms > before ? 0U : 1U;
+        const bool released = s.state.bottle_throws[owner].elapsed_ms > before;
+        expect_true(released, "a due screen-wide drink releases one physical bottle");
         if (released) {
             releases++;
-            forward += s.state.workers[1].throw_forward ? 1U : 0U;
-            expect_true(s.state.workers[1].drunk_until_ms == s.state.bottle_throws[1].elapsed_ms + BUILDING_CLOCK_DRUNK_MS, "drunken after-effect has a fixed simulation-time expiry");
+            forward += s.state.workers[owner].throw_forward ? 1U : 0U;
+            expect_true(s.state.workers[owner].drunk_until_ms == s.state.bottle_throws[owner].elapsed_ms + BUILDING_CLOCK_DRUNK_MS, "drunken after-effect has a fixed simulation-time expiry");
         }
     }
-    expect_true(releases == 4U && forward == 2U, "eight opportunities yield four drinks, split between forward and backward throws");
+    expect_true(releases == 8U && forward > 0U && forward < 8U, "site-wide opportunities preserve both physical throw directions");
 }
 
 static void test_break_spacing_and_cart_interruption(void) {

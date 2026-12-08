@@ -119,13 +119,26 @@ typedef struct {
 } building_clock_simulation_metrics_t;
 
 typedef struct {
-    uint32_t balance_interval_ms; /* Mean quiet-site opportunity interval, +/-20%; zero disables spontaneous starts. */
+    uint32_t balance_interval_ms; /* Mean site opportunity interval, +/-20%; zero disables spontaneous starts. */
     uint16_t recovery_min_ms, recovery_max_ms;
     uint16_t edge_distance;
     uint16_t edge_fall_per_mille, bottle_edge_fall_per_mille;
     bool bottle_collisions;
     uint16_t retaliation_per_mille; /* Conditional head-hit opportunity; zero disables. */
 } building_clock_incident_policy_t;
+
+typedef enum {
+    BUILDING_CLOCK_EVENT_BOTTLE = 0,
+    BUILDING_CLOCK_EVENT_SMOKE,
+    BUILDING_CLOCK_EVENT_REST,
+    BUILDING_CLOCK_EVENT_TEA,
+    BUILDING_CLOCK_EVENT_SWEEP,
+    BUILDING_CLOCK_EVENT_TIGHTEN,
+    BUILDING_CLOCK_EVENT_TOOLS,
+    BUILDING_CLOCK_EVENT_PLAN,
+    BUILDING_CLOCK_EVENT_TURN,
+    BUILDING_CLOCK_EVENT_COUNT,
+} building_clock_incidental_kind_t;
 
 typedef struct {
     building_clock_simulation_state_t state;
@@ -143,6 +156,12 @@ typedef struct {
     bool animals_enabled;          /* Automatic starts only; never changes worker resources. */
     uint32_t accident_interval_ms; /* Mean interval, +/-20%; zero disables automatic starts. */
     building_clock_incident_policy_t incident_policy;
+    uint8_t accident_inspection_job_id;
+    uint8_t accident_inspection_node_id;
+    uint64_t incidental_due_ms[BUILDING_CLOCK_EVENT_COUNT];
+    uint32_t incidental_started[BUILDING_CLOCK_EVENT_COUNT];
+    uint32_t incidental_completed[BUILDING_CLOCK_EVENT_COUNT];
+    uint32_t incidental_cancelled[BUILDING_CLOCK_EVENT_COUNT];
     uint64_t next_crew_entry_ms;
     uint64_t next_recovery_dispatch_ms;
 } building_clock_simulation_t;

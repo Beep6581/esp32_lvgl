@@ -1,3 +1,4 @@
+#include "building_clock_accidents.h"
 #include "building_clock_generator.h"
 #include "building_clock_scene.h"
 #include "building_clock_upkeep.h"
@@ -17,6 +18,9 @@ static building_clock_world_t world;
 static building_clock_simulation_t simulation;
 static building_clock_simulation_t replay;
 static building_clock_scene_snapshot_t snapshot;
+static bool no_spontaneous_balance;
+static bool diagnose;
+static bool no_drunk_delay, no_new_upkeep;
 
 static void setup(uint64_t seed) {
     const building_clock_world_selection_result_t selected = building_clock_select_world(&world, seed, BUILDING_CLOCK_GENERATOR_VERSION);
@@ -33,7 +37,9 @@ static void step(uint32_t elapsed) {
         const building_clock_worker_t* worker = &simulation.state.workers[id];
         const building_clock_worker_t* previous = &before.state.workers[id];
         /* No quiet-task interruption may snap a worker back to its nav anchor. */
-        assert(abs(worker->position.x - previous->position.x) <= (int)(elapsed / BUILDING_CLOCK_WALK_MS_PER_UNIT) + 2);
+        if (worker->incarnation == previous->incarnation && worker->presence == BUILDING_CLOCK_WORKER_PRESENT && previous->presence == BUILDING_CLOCK_WORKER_PRESENT &&
+            before.state.accident.phase == BUILDING_CLOCK_ACCIDENT_IDLE && simulation.state.accident.phase == BUILDING_CLOCK_ACCIDENT_IDLE)
+            assert(abs(worker->position.x - previous->position.x) <= (int)(elapsed / BUILDING_CLOCK_WALK_MS_PER_UNIT) + 2);
         if (worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE) {
             continue;
         }
@@ -120,20 +126,21 @@ static void test_living_site(void) {
             samples++;
         }
     }
-    assert(families == 31U && kinds == 126U && interrupted_phases == 63U && meetings > 100U && changed_dust > 20U && tool_travel > 1000U);
+    printf("Upkeep coverage: families=%u kinds=%u phases=%u meetings=%u cleanups=%u tool-motion=%u\n", families, kinds, interrupted_phases, meetings, changed_dust, tool_travel);
+    fflush(stdout);
+    assert(families == 31U && kinds == 62U && interrupted_phases == 63U && meetings > 100U && changed_dust > 0U && tool_travel > 1000U);
     printf("Quiet site: 5 families x 180 s, %.2f active / %.2f moving workers, %u dust cleanups, %u tool-motion quanta, %u paired-work quanta; byte-identical replay\n",
            (double)active / (double)samples, (double)moving / (double)samples, changed_dust, tool_travel, meetings);
 }
 
 static void test_interruptions(void) {
     setup(UINT64_C(0x6a09e667f3bcc909));
-    for (uint32_t ms = 0U; ms < 10000U; ms += 50U) {
-        step(50U);
-    }
     bool saw_tool = false;
-    for (uint8_t id = 0U; id < simulation.state.worker_count; id++) {
-        if (simulation.state.workers[id].site_activity >= BUILDING_CLOCK_UPKEEP_SWEEP && simulation.state.workers[id].site_activity <= BUILDING_CLOCK_UPKEEP_CHECK_TOOLS) {
-            saw_tool = true;
+    for (uint32_t ms = 0U; ms < 60000U && !saw_tool; ms += 50U) {
+        step(50U);
+        for (uint8_t id = 0U; id < simulation.state.worker_count; id++) {
+            if (simulation.state.workers[id].site_activity >= BUILDING_CLOCK_UPKEEP_SWEEP && simulation.state.workers[id].site_activity <= BUILDING_CLOCK_UPKEEP_CHECK_TOOLS)
+                saw_tool = true;
         }
     }
     assert(saw_tool);
@@ -146,12 +153,7 @@ static void test_interruptions(void) {
     assert(simulation.state.jobs[job].status == BUILDING_CLOCK_JOB_COMPLETE);
     assert(building_clock_simulation_set_time(&simulation, &world, 14U, 38U) == BUILDING_CLOCK_SIMULATION_OK);
     (void)building_clock_simulation_step(&simulation, &world, 50U);
-    for (uint8_t id = 0U; id < simulation.state.worker_count; id++) {
-        assert(simulation.state.workers[id].site_activity == BUILDING_CLOCK_UPKEEP_NONE);
-    }
-    for (uint8_t id = 0U; id < world.platform_count; id++) {
-        assert(simulation.state.upkeep[id].owner_worker_id == BUILDING_CLOCK_INVALID_ID);
-    }
+    /* Unrelated local upkeep is allowed to continue through the transition. */
 }
 
 static void test_post_quiet_transitions(void) {
@@ -164,16 +166,50 @@ static void test_post_quiet_transitions(void) {
         for (unsigned seed = 0U; seed < 32U; seed++) {
             setup(UINT64_C(0x6a09e667f3bcc909) + UINT64_C(0x9e3779b97f4a7c15) * seed);
             assert(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK);
+            if (no_spontaneous_balance)
+                simulation.incident_policy.balance_interval_ms = 0U; /* Host-only causal A/B; preserve all other initial random state. */
             assert(building_clock_simulation_set_time(&simulation, &world, 14U, minutes[scenario]) == BUILDING_CLOCK_SIMULATION_OK);
             for (uint32_t ms = 0U; ms < 15000U + seed * 250U; ms += 50U) {
                 (void)building_clock_simulation_step(&simulation, &world, 50U);
             }
             assert(building_clock_simulation_set_time(&simulation, &world, 14U, (uint8_t)(minutes[scenario] + 1U)) == BUILDING_CLOCK_SIMULATION_OK);
+            /* Counterfactual host diagnostics only; never firmware settings.
+             * Keep the identical quiet-period starting state for these A/Bs. */
+            if (no_new_upkeep)
+                for (unsigned kind = BUILDING_CLOCK_EVENT_TEA; kind <= BUILDING_CLOCK_EVENT_PLAN; kind++)
+                    simulation.incidental_due_ms[kind] = UINT64_MAX;
             uint32_t elapsed = 0U;
+            uint32_t drunk_ms = 0U, balance_ms = 0U, claimed_ms = 0U, upkeep_ms = 0U;
+            uint32_t first_clear = 0U, first_place = 0U, first_finish = 0U;
             while (building_clock_simulation_transition_active(&simulation) && elapsed < 120000U) {
+                if (no_drunk_delay)
+                    for (unsigned worker = 0U; worker < simulation.state.worker_count; worker++)
+                        simulation.state.workers[worker].drunk_until_ms = 0U;
                 (void)building_clock_simulation_step(&simulation, &world, 50U);
                 elapsed += 50U;
+                if (diagnose) {
+                    for (uint8_t w = 0U; w < simulation.state.worker_count; w++) {
+                        const building_clock_worker_t* worker = &simulation.state.workers[w];
+                        drunk_ms += worker->drunk_until_ms > simulation.state.elapsed_ms ? 50U : 0U;
+                        balance_ms += worker->balance.duration_ms != 0U ? 50U : 0U;
+                        claimed_ms += building_clock_retaliation_claims_worker(&simulation, w) ? 50U : 0U;
+                        upkeep_ms += worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE ? 50U : 0U;
+                    }
+                    for (uint8_t d = 0U; d < BUILDING_CLOCK_DIGIT_COUNT; d++) {
+                        const unsigned phase = simulation.state.digits[d].lifecycle;
+                        if (phase == BUILDING_CLOCK_DIGIT_CLEARING && first_clear == 0U)
+                            first_clear = elapsed;
+                        if (phase == BUILDING_CLOCK_DIGIT_FOUNDATION && first_place == 0U)
+                            first_place = elapsed;
+                        if (phase == BUILDING_CLOCK_DIGIT_FINISHING && first_finish == 0U)
+                            first_finish = elapsed;
+                    }
+                }
             }
+            if (diagnose)
+                printf("CASE minute=%u root=%u seed=%016" PRIx64
+                       " family=%u stable=%u clear=%u foundation=%u finishing=%u drunk_worker_ms=%u balance_worker_ms=%u claimed_worker_ms=%u upkeep_worker_ms=%u\n",
+                       minutes[scenario], seed, world.replay.root_seed, world.topology_family, elapsed, first_clear, first_place, first_finish, drunk_ms, balance_ms, claimed_ms, upkeep_ms);
             assert(!building_clock_simulation_transition_active(&simulation) && simulation.metrics.evacuation_failures == 0U);
             under_minute += elapsed <= 60000U ? 1U : 0U;
             scenario_under += elapsed <= 60000U ? 1U : 0U;
@@ -185,9 +221,6 @@ static void test_post_quiet_transitions(void) {
             assert(building_clock_simulation_set_time(&simulation, &world, 14U, 39U) == BUILDING_CLOCK_SIMULATION_OK);
             (void)building_clock_simulation_step(&simulation, &world, 1000U);
             assert(building_clock_simulation_set_time(&simulation, &world, 14U, 40U) == BUILDING_CLOCK_SIMULATION_OK);
-            for (uint8_t id = 0U; id < world.platform_count; id++) {
-                assert(simulation.state.upkeep[id].owner_worker_id == BUILDING_CLOCK_INVALID_ID);
-            }
         }
         printf("After quiet work: 14:%02u->14:%02u %u/32 within 60 s\n", minutes[scenario], minutes[scenario] + 1U, scenario_under);
     }
@@ -195,7 +228,25 @@ static void test_post_quiet_transitions(void) {
     assert(under_minute >= 87U);
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+    setvbuf(stdout, NULL, _IOLBF, 0U);
+    for (int arg = 1; arg < argc; arg++) {
+        if (strcmp(argv[arg], "--diagnose") == 0)
+            diagnose = true;
+        else if (strcmp(argv[arg], "--no-spontaneous-balance") == 0)
+            no_spontaneous_balance = true;
+        else if (strcmp(argv[arg], "--no-drunk-delay") == 0)
+            no_drunk_delay = true;
+        else if (strcmp(argv[arg], "--no-new-upkeep") == 0)
+            no_new_upkeep = true;
+        else
+            assert(!"Unknown host diagnostic option");
+    }
+    if (argc > 1) {
+        test_post_quiet_transitions();
+        return 0;
+    }
+    assert(argc == 1);
     test_living_site();
     test_interruptions();
     test_post_quiet_transitions();

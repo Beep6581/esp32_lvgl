@@ -331,11 +331,14 @@ static void test_cancel_and_repeat(void) {
 
 static void test_frequency(void) {
     setup(UINT64_C(0xf9fd2ded6d5b25c6));
-    assert(simulation.state.animals.next_start_ms >= 540000U && simulation.state.animals.next_start_ms <= 660000U);
+    assert(simulation.state.animals.next_start_ms >= 180000U && simulation.state.animals.next_start_ms <= 300000U);
     for (uint32_t ms = 0U; ms < 2100000U; ms += 1000U)
         assert(building_clock_simulation_step(&simulation, &world, 1000U).status == BUILDING_CLOCK_SIMULATION_OK);
-    assert(simulation.state.animals.sequences_started == 3U && simulation.state.animals.sequences_completed == 3U);
-    puts("Automatic frequency: three complete stories in 35 simulated minutes");
+    printf("Automatic stories: %u started, %u completed\n", simulation.state.animals.sequences_started, simulation.state.animals.sequences_completed);
+    fflush(stdout);
+    assert(simulation.state.animals.sequences_completed >= 6U && simulation.state.animals.sequences_completed <= 11U);
+    assert(simulation.state.animals.sequences_started - simulation.state.animals.sequences_completed <= 1U);
+    puts("Automatic frequency: 6..11 complete stories in 35 simulated minutes, no overlapping stories");
 }
 
 static void benchmark(void) {

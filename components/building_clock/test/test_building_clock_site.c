@@ -1,3 +1,4 @@
+#include "building_clock_accidents.h"
 #include "building_clock_generator.h"
 #include "building_clock_simulation.h"
 #include "building_clock_world_selection.h"
@@ -19,6 +20,7 @@ static void setup(uint64_t seed) {
     const building_clock_world_selection_result_t result = building_clock_select_world(&world, seed, BUILDING_CLOCK_GENERATOR_VERSION);
     assert(result.status == BUILDING_CLOCK_WORLD_SELECTION_ACCEPTED || result.status == BUILDING_CLOCK_WORLD_SELECTION_ACCEPTED_FALLBACK);
     assert(building_clock_simulation_init(&simulation, &world, 6U) == BUILDING_CLOCK_SIMULATION_OK);
+    assert(building_clock_accidents_set_interval(&simulation, 0U)); /* Isolate recovery inventory from ledge-inspection jobs. */
     assert(building_clock_simulation_set_time(&simulation, &world, 14U, 37U) == BUILDING_CLOCK_SIMULATION_OK);
 }
 

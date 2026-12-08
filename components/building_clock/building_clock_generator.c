@@ -198,10 +198,16 @@ static void add_upper_step(candidate_builder_t* builder, bool left) {
     uint8_t step_id;
     int16_t ladder_x;
     if (left) {
-        step_id = add_platform(builder, random_i16(builder, 14, 34), random_i16(builder, 132, 198), step_y);
+        /* Explicit end-before-start draws preserve the established Linux
+         * layouts without depending on C's argument evaluation order. */
+        const int16_t end = random_i16(builder, 132, 198);
+        const int16_t start = random_i16(builder, 14, 34);
+        step_id = add_platform(builder, start, end, step_y);
         ladder_x = random_i16(builder, 66, 111);
     } else {
-        step_id = add_platform(builder, random_i16(builder, 282, 349), random_i16(builder, 453, 468), step_y);
+        const int16_t end = random_i16(builder, 453, 468);
+        const int16_t start = random_i16(builder, 282, 349);
+        step_id = add_platform(builder, start, end, step_y);
         ladder_x = random_i16(builder, 370, 421);
     }
     add_ladder(builder, parent_id, step_id, ladder_x);
@@ -299,7 +305,9 @@ static void add_useful_upper_routes(candidate_builder_t* builder) {
 }
 
 static void generate_continuous_lower(candidate_builder_t* builder) {
-    builder->lower_left_platform_id = add_platform(builder, random_i16(builder, 15, 28), random_i16(builder, 452, 468), builder->lower_y);
+    const int16_t end = random_i16(builder, 452, 468);
+    const int16_t start = random_i16(builder, 15, 28);
+    builder->lower_left_platform_id = add_platform(builder, start, end, builder->lower_y);
     builder->lower_right_platform_id = builder->lower_left_platform_id;
 
     if (random_chance(builder, 2U, 3U)) {
@@ -317,13 +325,17 @@ static void generate_split_lower_bridge(candidate_builder_t* builder) {
     if (bridge_y < DIGIT_ENVELOPE_BOTTOM + 8) {
         bridge_y = DIGIT_ENVELOPE_BOTTOM + 8;
     }
-    const uint8_t bridge_id = add_platform(builder, random_i16(builder, 177, 202), random_i16(builder, 281, 307), bridge_y);
+    const int16_t bridge_end = random_i16(builder, 281, 307);
+    const int16_t bridge_start = random_i16(builder, 177, 202);
+    const uint8_t bridge_id = add_platform(builder, bridge_start, bridge_end, bridge_y);
     add_ladder(builder, builder->lower_left_platform_id, bridge_id, random_i16(builder, 204, 215));
     add_ladder(builder, builder->lower_right_platform_id, bridge_id, random_i16(builder, 268, 279));
 }
 
 static void generate_asymmetric_loop(candidate_builder_t* builder) {
-    builder->lower_left_platform_id = add_platform(builder, random_i16(builder, 18, 31), random_i16(builder, 450, 466), builder->lower_y);
+    const int16_t end = random_i16(builder, 450, 466);
+    const int16_t start = random_i16(builder, 18, 31);
+    builder->lower_left_platform_id = add_platform(builder, start, end, builder->lower_y);
     builder->lower_right_platform_id = builder->lower_left_platform_id;
 
     const bool tall_left = random_chance(builder, 1U, 2U);
@@ -340,7 +352,9 @@ static void generate_asymmetric_loop(candidate_builder_t* builder) {
 }
 
 static void generate_twin_towers(candidate_builder_t* builder) {
-    builder->lower_left_platform_id = add_platform(builder, random_i16(builder, 16, 29), random_i16(builder, 451, 467), builder->lower_y);
+    const int16_t end = random_i16(builder, 451, 467);
+    const int16_t start = random_i16(builder, 16, 29);
+    builder->lower_left_platform_id = add_platform(builder, start, end, builder->lower_y);
     builder->lower_right_platform_id = builder->lower_left_platform_id;
 
     const int16_t left_top_y = builder->world->platforms[builder->top_left_platform_id].surface_y;
@@ -358,7 +372,9 @@ static void generate_twin_towers(candidate_builder_t* builder) {
 }
 
 static void generate_central_machinery_route(candidate_builder_t* builder) {
-    builder->lower_left_platform_id = add_platform(builder, random_i16(builder, 24, 38), random_i16(builder, 443, 460), builder->lower_y);
+    const int16_t end = random_i16(builder, 443, 460);
+    const int16_t start = random_i16(builder, 24, 38);
+    builder->lower_left_platform_id = add_platform(builder, start, end, builder->lower_y);
     builder->lower_right_platform_id = builder->lower_left_platform_id;
 
     const bool left = builder->crane_left;
@@ -370,10 +386,14 @@ static void generate_central_machinery_route(candidate_builder_t* builder) {
     uint8_t step_id;
     int16_t ladder_x;
     if (left) {
-        step_id = add_platform(builder, random_i16(builder, 16, 28), random_i16(builder, 128, 184), y);
+        const int16_t step_end = random_i16(builder, 128, 184);
+        const int16_t step_start = random_i16(builder, 16, 28);
+        step_id = add_platform(builder, step_start, step_end, y);
         ladder_x = random_i16(builder, 66, 111);
     } else {
-        step_id = add_platform(builder, random_i16(builder, 296, 352), random_i16(builder, 452, 468), y);
+        const int16_t step_end = random_i16(builder, 452, 468);
+        const int16_t step_start = random_i16(builder, 296, 352);
+        step_id = add_platform(builder, step_start, step_end, y);
         ladder_x = random_i16(builder, 370, 421);
     }
     add_ladder(builder, left ? builder->top_left_platform_id : builder->top_right_platform_id, step_id, ladder_x);

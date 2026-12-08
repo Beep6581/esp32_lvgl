@@ -1,0 +1,457 @@
+Clock - Builders: incidental-event probability review
+===================================================
+Historical baseline only. Current tuning/results: building_clock_event_tuning.txt.
+
+2026-12-07. Baseline: c797e90. NO gameplay probabilities or simulation code
+changed. This is a measurement/recommendation report, not a tuning patch.
+The pre-existing local sdkconfig edit was left untouched.
+
+Executive findings
+------------------
+* The nominal 2% retaliation roll is working: 34 successes / 1,711 eligible
+  rolls = 1.99%. But NONE of those 34 intentions reached an actual attack.
+  All cancelled during RECOVER through the critical-work guard. This explains
+  why the accepted animation is practically invisible in normal clock use.
+* Drinking/smoking/resting/watching and maintenance are deterministic cycles,
+  not independent random event probabilities. Changing one percentage does
+  not provide intuitive control over the whole site's entertainment density.
+* Maintenance repeatedly starts during minute-ahead preparation and is
+  interrupted on the next step. 973,107 activity starts produced just 369
+  completed station rounds. Tool-check episodes averaged 0.062 seconds.
+  Tea began only 12 times; paired plan reviews never began.
+* Bottles are common: 494.68 throws/site-hour. 48.92% hit another worker;
+  98.25% of impacts are classified as head hits. Most hits are recoverable.
+* Cat/mouse scheduling is healthy: 5.99 completed stories/site-hour, no
+  cancellations, 57.85-131.20-second stories. Fatal accidents are extremely
+  layout-dependent: individual worlds ranged from zero to 3.125 deaths/hour.
+
+Method and meaning of the measurements
+-------------------------------------
+15 accepted worlds, three per topology family, 72 continuous hours each:
+1,080 site-hours / 45 site-days. Each starts at 23:58 on 2026-12-07, advances
+UTC naturally through three midnights, and never resets workers/world state
+between minutes. Six initial workers; normal relief entry up to the existing
+nine-worker limit remains enabled. All normal probabilities are unchanged.
+Minute-ahead preparation is ON. Rates below are for the WHOLE SITE, not each
+worker. The firmware also advances the same clock layer in 50 ms steps
+(building_clock_app/building_clock_app.c:220).
+
+The new host-only observer samples every 50 ms. Existing continuous-test
+checks run every simulated second: job/load ownership, navigation reservations,
+debris accounting, section references, temporary structures, safe evacuation.
+GCC coverage supplies exact branch/roll counts without adding firmware hooks,
+consuming randomness or changing the semantic simulation state.
+
+Additional verification: a one-hour exact replay of family 0, a 12-hour exact
+replay of family 3, and a 72-hour diagnostic trace of family 1 / replica 1.
+These extra runs are NOT included in
+the 1,080-hour frequency totals. All 22 existing core tests pass.
+
+Important counting distinctions:
+* Idle "starts" below are visible pose/slot entries, NOT independent random
+  decisions. Returning from another action can re-enter an existing slot.
+  "Slot finished" means an observed natural 4-second idle-slot boundary;
+  it does not mean a complete bottle animation or a completed construction job.
+* Upkeep starts/ends are worker activity episodes, including travel/fetch.
+  Completed station rounds are separately counted by the simulation. Coverage
+  confirms no paired starts in this batch, so round/episode totals are directly
+  comparable here. Ending an activity alone is not proof of completion.
+* Stationary turns count changes of facing with unchanged position. They also
+  include endpoint/interaction turns, not just deliberate idle glances.
+* Animal attempts are timer-due trigger calls, including 1-second retries.
+  Two stories were still active at the measurement endpoint; one had not yet
+  eaten. These are censored/in-flight, not failed stories. No drain is added.
+* No renderer is run. Invisible/preempted sub-50-ms gestures and human visual
+  recognition are not measured by pose counts. This is not hardware profiling.
+
+Reproduction
+------------
+cmake -S components/building_clock/test -B build/event_review \
+  -DBUILDING_CLOCK_EVENT_COVERAGE=ON
+cmake --build build/event_review -j4
+build/event_review/building_clock_event_review --minutes 4320 --replica 0
+Repeat with --replica 1 and 2. Add --world 0..4 to select one family.
+For detailed incident traces add --trace; for byte-exact replay add --replay.
+Use separate GCOV_PREFIX directories when separating coverage for each run.
+Coverage must correspond to this exact build/source; do not combine unrelated
+test runs when deriving the probability denominators.
+
+Raw logs: build/event_review/normal_r{0,1,2}.log.
+Coverage: build/event_review/gcov_r{0,1,2}/building_clock_*.c.gcov.
+Follow-up: build/event_review/detail.log; original replay: event_review_smoke.log.
+These are generated artifacts, not version-controlled handoff dependencies.
+
+Family and root seeds (generator version/configuration unchanged):
+  0 lower service: 2827ef2c6643fe98 c65f68e5e58e7aae 6496e29f64d8f6c3
+  1 split/bridge:  44b05394719c3d48 e2e7cd4df0e6b962 811f470770313579
+  2 loop/tower:    6a09e667f3bcc909 084160217307451e a678d9daf251c13a
+  3 twin towers:   811f470770313572 1f56c0c0ef7bb189 bd8e3a7a6ec62da6
+  4 central:       a678d9daf251c133 44b05394719c3d49 e2e7cd4df0e6b970
+
+Configuration and rules: source map
+-----------------------------------
+Paths below are relative to components/building_clock/.
+A = building_clock_accidents.c; S = building_clock_simulation.c;
+U = building_clock_upkeep.c; M = building_clock_animals.c.
+Line references refer to the unchanged baseline simulation source.
+
+1. Bottle drinking, smoking, resting, watching
+   S:2244-2316; include/building_clock_simulation.h:19-26.
+   Idle-worker behavior_timer_ms selects a 4-second slot. The deterministic
+   sequence is WATCH, DRINK, SMOKE, REST, indexed by (worker_id + slot) % 4.
+   Initial lead-in is 1 second, leaving a 3-second initial gesture slot.
+   Timers advance in this idle branch, not through all working/travelling time.
+   Finishing platform returns/upkeep resets the timer, so real schedules can
+   repeatedly revisit the same worker-specific starting pose.
+   Every second candidate bottle break is skipped, via bottle_break_count's
+   low bit; the skipped slot becomes WATCH. This is NOT a fresh 50% roll.
+   In an uninterrupted long idle cycle the nominal shares are 1/8 bottle,
+   1/4 smoke, 1/4 rest and 3/8 watch. Real operation is not this ideal cycle.
+   No separate per-worker smoking/drinking cooldown or runtime setter exists.
+   Useful jobs, routes, upkeep, crowd dispersion, cart work, balancing,
+   evacuation and preparation-positioned workers can preempt or suppress it.
+   Ordinary idle poses can still occur while OTHER workers rebuild digits;
+   they are not globally restricted to stable minutes.
+   Bottle release: 1,650 + 75 + 50 = 1,775 ms into the normal gesture; first
+   compressed slot maps release to 2,332 ms of behavior time. Interrupted
+   windups produce no bottle. Tea never emits a bottle or makes a worker drunk.
+   Bottle release starts 8 seconds of drunkenness. Walking stays at one-third
+   normal speed (DRUNK_WALK_FACTOR=3); this review does not change it.
+
+2. Stationary facing changes and bottle direction
+   S:2286-2298. Facing is chosen deterministically at slot entry from
+   (slot/2 + worker_id)'s parity, then flips at slot offset 2,600 ms if reached.
+   Position/partner-facing and navigation code can also turn stationary workers.
+   No probability or cooldown setting exists. The deliberate mid-slot glance
+   executed 4,182,270 times in the batch; not all produced a visible isolated
+   stationary turn after later updates in the same quantum.
+   Forward/backward throw selection uses bottle_break_count/2 + worker_id
+   parity. Allowed bottle breaks alternate directions; interruptions and slot
+   replacement mean observed proportions need not be exactly half.
+
+3. Tea, sweeping, tightening, tool checks, plans and surveys
+   U:6-10,52-189,257-350. These are station-driven, NOT random selections.
+   Stations require a platform span >=82 units and a usable bench placement
+   away from ladder mouths. Activity requires a present, unladen, job/route/
+   rope-free worker on the same platform with a broad navigation anchor.
+   Minimum idle delay: 1,800 + 239*worker_id ms. Work positions are spaced
+   23 units apart and kept clear of ladders. Fetch/put-down each take 650 ms;
+   normal work 3,400 ms; paired meeting 4,200 ms; partner patience 4,000 ms.
+   Dirty patches/loose joints refresh each 30,000 accumulated STABLE ms.
+   Per-station completed-round cycle, modulo 14:
+     0/1/2/7/8/9: sweep if dusty, otherwise tighten if loose, otherwise tools;
+     3/10: paired plan if a suitable colleague exists, otherwise tools;
+     6: tea (solo or paired);
+     4/5/11/12/13: tools.
+   An already-owned bench substitutes a survey; geometry/space can substitute
+   other activities. A prospective partner must be available, within 100
+   units, sufficiently idle, and on the same broad platform. No paired starts
+   occurred in this batch. Rounds advance only after completion, not after an
+   interrupted attempt, so nominal 1/14 tea is NOT a 1/14 start probability.
+   There is no separate runtime probability configuration for any upkeep kind.
+   All upkeep is interrupted at S:4712-4714 during transitions/preparation.
+   BUT U:105 rejects active transitions, not preparation; it can restart upkeep
+   while preparation is active. This mismatch causes the measured churn.
+
+4. Bottles hitting workers
+   A:460-515. bottle_collisions=true by default (A:35). No impact probability
+   is rolled: this is deterministic geometry. One latched hit per bottle,
+   flight tested in <=5 ms subdivisions, up to 1,600 ms or actual landing.
+   Excludes thrower, non-present workers, and people absent at quantum start.
+   Victim hit box is +/-8 horizontally, y-22..y+3 vertically; REST crouches
+   head bounds by 5. At or above y-9+crouch is HEAD; lower is BODY.
+   A recorded hit need not start a balance reaction: hazards/preparation,
+   an existing reaction, or presence restrictions can suppress the reaction.
+   The visual hit classification is retained independently of reaction success.
+
+5. Spontaneous balance loss and recovery
+   A:12-46,219-266,520-566; policy in include/building_clock_simulation.h.
+   Defaults: balance_interval_ms=120,000; recovery_min_ms=2,000;
+   recovery_max_ms=3,000; edge_distance=10; edge_fall_per_mille=120;
+   bottle_edge_fall_per_mille=650; bottle_collisions=true.
+   Runtime API: building_clock_incidents_set_policy(). Interval zero disables
+   spontaneous balance only, not physical bottle hits or explicit triggers.
+   Intervals are integer-uniform inclusive +/-20%: 96,000..144,000 ms.
+   This is a SITE opportunity clock, not one such clock for each worker.
+   Spontaneous candidates must be free, on a platform; global critical work
+   and minute-ahead preparation suppress starts. If due but none are eligible,
+   retry after 1 second. A successful opportunity schedules the next interval
+   from now. There is no additional recovery cooldown per worker.
+   Duration is integer-uniform inclusive 2,000..3,000 ms. Presence changes,
+   hazards, evacuation and preparation interrupt it. Otherwise it ends in
+   recovery or a separately validated fall. An unrealizable pending fall
+   recovers rather than forcing the worker through unsafe geometry.
+
+6. Drunkenness and conditional falling
+   A:228-245,520-609. A spontaneous opportunity clock receives extra exposure
+   proportional to the fraction of eligible workers who are drunk; selection
+   weights are sober=1, drunk=2. At fixed eligible population this gives each
+   applicable drunk worker twice the sober risk, not four times the risk.
+   Spontaneous edge-fall probability is still 120/1,000: drunkenness was already
+   applied to the spontaneous start, so it is NOT applied again here.
+   Physical bottle hits have no random start. Their conditional edge-fall roll
+   is 650/1,000 sober or min(2*650,950)/1,000 = 950/1,000 drunk.
+   Body/head use the SAME conditional fall setting; only head can retaliate.
+   A fall roll happens ONLY when a viable fatal edge is already available:
+   free worker, within 10 units of the edge, a real lower platform >=48 units
+   below and above the date band, an in-world landing and safe digit clearance.
+   The shared accident slot must be free; active critical work blocks it.
+   Eligibility is rechecked when recovery ends; movement/work can invalidate it.
+   Thus 65% does not mean 65% of all bottle victims die.
+   Tuning trap: the 95% drunk cap would REDUCE a configured sober chance above
+   95%. This is not encountered with defaults but should be made intuitive
+   before exposing this setting to users.
+
+7. Standalone fatal accidents, deaths and replacements
+   A:19-28,50-55,116-194,568-610,728-781.
+   Default accident_interval_ms=900,000, integer-uniform inclusive
+   720,000..1,080,000 ms (12..18 min). Runtime API:
+   building_clock_accidents_set_interval(); zero disables automatic accidents,
+   NOT balance/bottle falls or retaliation deaths.
+   Uses the same free-worker/safe-landing tests, but may approach an edge from
+   up to 96 units away. No safe opportunity means 1-second retry; due critical
+   work also postpones by 1 second. Construction before actual falling can
+   abort the incident; once falling/dead it proceeds safely through replacement.
+   Approach uses normal walking time, stumble 450 ms, fall uses gravity.
+   Afterlife begins 900 ms after impact; replacement may enter from 1,400 ms,
+   then physically walks through a valid entry route. The single accident slot
+   stays occupied until both departure and entry complete. Only then (or on
+   abort) does the next 12..18-minute interval start. This is not a Poisson
+   per-minute chance, and 4/hour is only a rough unblocked reference rate.
+
+8. Retaliation
+   A:269-285,395-458; include/building_clock_accidents.h:9-12.
+   retaliation_per_mille=20 (2%), runtime incident-policy setter above.
+   A head hit must find no existing retaliation/accident, no critical work or
+   preparation, a still-valid original thrower incarnation, and an active
+   head-hit balance reaction in the victim. Only THEN is the 2% roll drawn.
+   RECOVER waits for balance recovery; both original people must then be free,
+   on usable platform geometry and able to approach via real routes.
+   Critical work, preparation, new reactions, busy actors, replacement, route
+   failure or a 30-second timeout cancel before death. Important work wins.
+   No independent retaliation interval/cooldown; it is conditional on head hits
+   and the shared incident slots. Repetitions are integer-uniform 7..21.
+   Anger 700 ms, strikes 240 ms each (1.68..5.04 s), topple/sink 800 ms, plus
+   recovery and approach. Up/down style is fixed for the incident by recorded
+   repetition/identity parity, not a new random draw for every strike.
+   A completed knife death reuses afterlife/replacement, not the fall fountain.
+
+9. Angels and demons
+   A:155-158,355-379,635-645. AUTO fate is the low bit of a newly drawn PCG32
+   value: nominal 50% heaven / 50% hell. Explicit test APIs may force fate.
+   There is no configuration percentage and no independent departure chance.
+   Both are fully opaque, deterministic presentations of a committed death.
+   Retaliation and fatal falls use the same selection; aborted accidents do
+   not produce an angel/devil. A previous cancelled accident can still have
+   consumed a fate draw; actual death frequencies are measured separately.
+
+10. Cheese and cat/mouse
+    M:373-495,596-742. animals_enabled=true by default. First attempt and
+    subsequent start-to-start interval are integer-uniform inclusive
+    540,000..660,000 ms (9..11 min). Failure to find a suitable dropper/route
+    retries after 1 second. Only one story is active. Explicit cancellation
+    hides animals/cheese and sets a 10-minute delay; normal completion replaces
+    that with the randomized interval measured from the PREVIOUS START.
+    Trigger chooses a random worker starting index, then the first eligible
+    worker in cyclic order: present, no job/upkeep/rope/carried load/debris,
+    on a >=64-unit platform with a permanent walk/climb-connected component
+    containing a ladder. This is not uniform selection from eligible workers.
+    No global stable-clock requirement: digit rollovers do not cancel stories.
+    Cheese is placed 22 units forward, reversing/clamping to leave 8-unit edge
+    margins. Mouse delay is integer-uniform 1,500..8,000 ms after the 600 ms
+    drop. Waypoint scoring has bounded random jitter; exit side is 50/50.
+    Search lasts at least 8 s, up to its 22 s phase threshold; route travel
+    adds time. Eating is 1.2 s, growth starts at 0.6 s of transformation,
+    reversal waits 1.8 s or up to 16 s for the cat to notice, startled 1.1 s.
+    Jump/avoidance reactions are deterministic geometry/encounter rules.
+    There is no separate random chance of eating, growing, chasing or jumping,
+    and no strict whole-story four-minute timeout in this implementation.
+
+11. Other incidental/site behavior
+    S:412-468: crowd dispersion is deterministic: broad anchor, neighbour
+    within 22 units, usable >=120-unit platform, clear destination 24..100
+    units away, clear of ladders/hazards. No random wandering probability.
+    S:549-605: carts start only for real recovery cargo and usable routes,
+    with an available operator; these are demand-driven tasks, not decoration.
+    S:4581-4614: optional winch tending requires a spare rig-capable worker,
+    no useful compatible job, actual vertical rope motion and a same-platform
+    anchor 14..64 units away. No chance/cooldown; a new short tending episode
+    is not necessarily a separate meaningful activity. Builders remain independent.
+    Crane deliveries, chutes, construction work and material staging are also
+    scheduler/demand driven. Lifts do not have a new incidental-event lottery.
+    S:4522-4564: relief entry is checked during active transitions, no sooner
+    than 1,500 ms between checks, and requires pending work and a sufficiently
+    busy crew. Normal simulation grows from six toward the fixed limit nine.
+    Rendering-only smoke puffs, bottle smash fragments, brick collapse details,
+    blood and supernatural poses use deterministic elapsed-time presentation,
+    not independent gameplay probability rolls or extra event inventories.
+
+Measured normal-operation frequencies
+------------------------------------
+                         Count in 1,080 h   Mean/site-hour   World range/hour
+Bottle drink pose starts        760,999          704.63       628.35..784.57
+Actual bottle releases          534,252          494.68       450.42..557.93
+Smoke pose starts             1,508,939        1,397.17     1,251.58..1,571.71
+Rest pose starts              1,490,883        1,380.45     1,228.79..1,551.39
+Watch pose starts             2,610,005        2,416.67     2,092.14..2,759.29
+Sweep activity starts             4,825            4.47         0.03..31.19
+Tighten activity starts              50            0.046        0.03..0.07
+Tool-check starts               740,221          685.39        16.90..1,243.64
+Plan-review starts                    0            0             0..0
+Tea activity starts                  12            0.011        0..0.139
+Survey starts                  227,999          211.11         4.65..1,395.08
+Completed station rounds            369            0.342        0.278..0.375
+Stationary facing changes     8,986,960        8,321.26     7,666.69..9,178.28
+Turns during drink/tea          861,017          797.24       714.29..896.79
+Bottle impacts                 261,357          242.00       153.82..297.83
+  Head impacts                 256,790          237.77       152.89..296.33
+  Body impacts                   4,567            4.23
+Balance reactions begun        217,012          200.94       144.15..250.58
+  Recovered                    191,009          176.86
+  Interrupted                   25,994           24.07
+  Escalated to fall                  9            0.0083
+Automatic fatal-fall starts       1,626            1.51         0..3.65
+All fatal-incident starts         1,635            1.51
+  Aborted before falling           463            0.429        0..1.014
+Committed deaths                 1,172            1.085        0..3.125
+  Angels                           609            0.564
+  Demons                           563            0.521
+Retaliation intentions                34            0.0315       0..0.111
+  Cancelled                          34            0.0315
+  Actual attacks/deaths                0            0             0..0
+Animal trigger attempts            7,266            6.728
+  Story starts                     6,469            5.990        5.958..6.014
+  Completed stories                6,467            5.988        5.958..6.014
+  Cancelled                            0            0
+Cheese actually eaten              6,468            5.989
+
+Forward/backward releases: 267,182 / 267,070 (50.01% / 49.99%).
+Candidate bottle-break decisions: 1,366,978; every second is skipped, and
+some allowed gestures are interrupted before release. 370,470 bottle-drink
+pose episodes reached an observed natural idle-slot ending; a throw need not
+wait for that ending, and can survive the worker leaving the drinking pose.
+Animal attempts accepted: 89.03%; mean story duration 85.53 seconds.
+Balance outcomes: 88.02% recovered, 11.98% interrupted, 0.00415% fell.
+Afterlife split for committed deaths: 51.96% angel / 48.04% demon.
+
+Attempt/eligibility funnels (these are not independent per-frame lotteries):
+  Animal trigger calls: 7,266 -> 6,469 starts; 797 failed placement/availability
+    checks and retried. Of those starts, 6,467 finished, two remain in flight.
+  Spontaneous balance deadlines with a selected worker: 14,813 -> 14,813 starts.
+  Physical bottle hits: 261,357 -> 202,199 balance reactions; 59,158 did not
+    start a new reaction (existing reaction/presence/hazard/preparation guards).
+  Automatic-fall due polls: 2,396,972, of which 2,340,807 postponed for critical
+    work, 54,539 found no usable candidate and 1,626 initiated a fall approach.
+    Repeated polls count as repeated ATTEMPTS, not distinct intended deaths.
+  Retaliation: 256,790 head hits -> 1,711 eligible rolls -> 34 intentions ->
+    34 cancellations in recovery, zero attacks/completions.
+  All 1,172 committed deaths obtained physical replacements in-window.
+
+Idle episode endings (natural slot endings are not full action guarantees):
+                Started     Ended    Natural slot end   Other/preempted end
+  Bottle        760,999    760,996       370,470              390,526
+  Smoking     1,508,939  1,508,931       721,828              787,103
+  Resting     1,490,883  1,490,874       708,931              781,943
+  Watching    2,610,005  2,609,963     1,154,920            1,455,043
+Starts not yet ended are endpoint-censored. All recorded upkeep episodes ended;
+only 369 completed a station round. This observer does not attribute those
+369 completions separately to all six upkeep kinds; it does not label all
+other episode endings as successful tea/sweeping/tool work.
+
+Balance breakdown (starts / drunk at start / pending falls):
+  spontaneous: 14,813 / 4,721 / 34 (17 pending were drunk)
+  bottle body:  2,963 /   358 /  0
+  bottle head:199,236 /30,357 /  3 (none of these pending were drunk)
+Only 194 reactions reached a viable-edge conditional fall roll; 37 selected
+a pending fall, and 9 eventually escalated. The other 28 pending falls were
+interrupted or failed revalidation; this observer does not separate those two
+outcomes by cause. Do not divide all head hits into deaths and call it the
+configured 65% conditional probability.
+
+Variation by topology (each row pools three worlds / 216 hours)
+-------------------------------------------------------------
+Family       Bottles/h Hits/h Balance/h Deaths/h Retaliation starts/h Stable %
+Lower         480.31   236.87   197.59    0.940        0.0093          25.07
+Split/bridge  525.65   284.55   242.17    1.185        0.0556          27.25
+Loop/tower    509.08   257.65   221.47    0.667        0.0370          28.29
+Twin towers   462.79   186.95   170.83    2.032        0.0509          29.10
+Central       495.55   243.98   172.63    0.602        0.0046          16.40
+"Stable" here means no active digit transition; it can overlap preparation
+and is NOT the time during which all incidental events are eligible.
+Four particular worlds had zero deaths over their 72-hour run (including
+the familiar loop seed 6a09e667f3bcc909); this is not proof of impossibility
+for the whole topology. Safe-edge geometry and worker locations dominate.
+Some worlds had no tea starts; every world had zero plan reviews and attacks.
+
+Confirmed interactions and recommended changes, in priority order
+----------------------------------------------------------------
+1. Retaliation visibility is a scheduling problem BEFORE it is a percentage.
+   Of 256,790 head hits, only 1,711 (0.666%) reached the 2% roll. There were
+   34 wins, so the roll itself agrees with its setting. All 34 cancelled while
+   still recovering, via critical_work(), before anger, approach or strikes.
+   Coverage shows no execution of the later recovery/free-worker checks.
+   A matched split/bridge follow-up trace reproduces all eight starts:
+     71,740,000 ms start -> 71,740,050 ms cancel;
+     108,879,500 ms start -> 108,880,050 ms cancel;
+     224,857,650 ms start -> 224,860,050 ms cancel.
+   Each cancellation coincides with preparation becoming active and creating
+   priority>1 jobs. The available quiet windows are shorter than recovery.
+   Recommendation: choose an explicit policy for retaining an unclaimed intent
+   until a safe, sufficiently long opportunity, or permit a locally safe event
+   while unrelated digits are worked on. Important jobs and evacuation must
+   still win. Merely changing 20 to 200 is not a demonstrated visibility fix.
+   Then compare 2/10/20% using COMPLETED visible attacks, not accepted rolls.
+   Current zero completions does not establish mathematical impossibility in
+   every seed/time/input sequence; it does establish failure in this workload.
+
+2. Stop start/cancel maintenance churn before trying to tune tea frequency.
+   U:105 and S:4712-4714 disagree about preparation eligibility. The follow-up
+   world started 96,840 of its 102,128 activities during preparation (94.82%).
+   Example: worker 3 starts a tool task at 42,650, 45,250 and 47,850 ms while
+   preparation is active; the next quantum interrupts it. Across the main
+   batch, 973,107 starts yielded 369 rounds, with no paired work.
+   Recommendation: align start/interrupt conditions; require enough local time
+   for a short useful action, then review the round sequence and partner
+   availability. Do not advertise nominal 1/14 tea as the observed frequency.
+
+3. Give actual bottle release density an explicit tuning boundary.
+   About one throw every 7.3 seconds somewhere in the crew, and one head hit
+   every 15.1 seconds, is not especially rare incidental behavior. This is an
+   artistic judgment, not a reason to silently change accepted animations.
+   Keep the existing default until reviewed; a named per-worker minimum gap
+   or named skip cadence is clearer than editing parity arithmetic.
+   Measure actual releases/hits, not state entries. Preserve tea separation.
+
+4. Make risk settings explain their geometry and conditioning.
+   Fatal accidents vary strongly between worlds and balance edge rolls are
+   extremely scarce. Raising edge_fall_per_mille cannot create an absent safe
+   landing. Expose eligible-opportunity/recheck counters in diagnostics and
+   fix/document the >95% sober vs drunken cap inversion before user tuning.
+   Distinguish automatic-fall frequency, balance frequency and conditional
+   bottle-edge fall probability instead of presenting one "accident chance".
+
+5. Centralize configuration, not the whole game.
+   The incident-policy struct/setter is a good small boundary, but automatic
+   accident interval sits elsewhere, animal intervals are literals, ambient
+   behavior is parity/slot arithmetic, and upkeep is round/geometry driven.
+   A small named ambient/story timing policy with units and meaningful names
+   would help; a generic event engine is unnecessary. Document which fields
+   are site-level intervals, per-worker cooldowns, conditional per-thousand
+   rolls and deterministic scheduling weights. Keep current defaults first.
+   Maintain independent animal/accident random streams. Balance, fatal falls,
+   fate selection and retaliation currently share accident_random, so changing
+   one setting legitimately changes later events in that stream; it does not
+   make the unchanged baseline nondeterministic.
+
+Verification / limitations
+--------------------------
+All 15 normal runs and the extra trace passed ownership/inventory/reference
+checks. All 22 existing core tests passed. The one-hour and 12-hour comparison
+replays were byte-identical at each 50 ms step. Host diagnostics add no firmware state,
+timing hooks, RNG calls or runtime cost. No firmware/display configuration was
+changed; this report is not a hardware performance or new throughput benchmark.
+Results describe these 15 seeds, natural minute inputs, preparation enabled,
+default policies and current generated geometry. They do not predict every
+fixed-target demo, forced viewer test, smaller crew, disabled feature, timezone
+jump or future layout. Startup quiet time contributes to rare upkeep counts.
+No gameplay fix, probability adjustment, commit or flash is included.

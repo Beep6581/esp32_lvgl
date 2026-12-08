@@ -19,6 +19,7 @@ add_executable(
     "${BUILDING_CLOCK_DIR}/building_clock_generator.c"
     "${BUILDING_CLOCK_DIR}/building_clock_navigation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_random.c"
+    "${BUILDING_CLOCK_DIR}/building_clock_replay.c"
     "${BUILDING_CLOCK_DIR}/building_clock_runtime_navigation.c"
     "${BUILDING_CLOCK_DIR}/building_clock_scene.c"
     "${BUILDING_CLOCK_DIR}/building_clock_animals.c"
@@ -45,6 +46,8 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME building_clock_serial_summary COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_builders_serial.py")
     set_tests_properties(building_clock_serial_summary PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+    add_test(NAME building_clock_replay_comparison COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_builders_replay.py")
+    set_tests_properties(building_clock_replay_comparison PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 endif()
 add_test(NAME building_clock_help COMMAND building_clock_viewer --help)
 set_tests_properties(building_clock_help PROPERTIES PASS_REGULAR_EXPRESSION "4 continuous")

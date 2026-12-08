@@ -1,5 +1,111 @@
-Clock - Builders incremental handoff: rare head-hit retaliation
-2026-12-06; base commit 7857c09; buildclock; changes uncommitted.
+Clock - Builders incremental handoff: hardware verification/reliability
+2026-12-08; baseline c797e90; buildclock; changes uncommitted.
+
+Current worktree
+----------------
+Latest hardware review: see docs/building_clock_hardware_review.txt.
+Flashed the endpoint/afterlife fixes, then corrected cross-compiler PRNG draw
+order. Multiple random draws in C argument lists gave different geometry on
+different compilers for the same seed. Explicit statements preserve the GCC
+reference worlds. No frequency, speed, artwork or display/configuration change.
+Corrected ESP32 run: seed d33112872a0cbf32, normal 14:37 demo, ten continuous
+minutes. World/initial fingerprints and all 119 five-second checkpoints through
+595 s match the simulator, including three attacks/deaths/replacements. Five
+family roots also match GCC/Clang checkpoints and PNGs over 12 minutes each.
+New --replay-checkpoints and compare_builders_replay.py support further checks.
+120-hour encounter measurements: 3436 ended, mean 8.979 s, max 41.5 s, zero
+timeouts. Keep the 120-s safety bound; it is not a fixed wait. Post-quiet guard
+still 81/96: combined crew-position/clearing/transport/drunkenness effects, not
+retaliation in the two worst traced examples. Do not weaken the assertion.
+Normal throughput remains 87/96. Hardware active-window FPS 30.7-33.4, occasional
+62.7-ms submit gaps; no errors/catch-up or heap drift. Internal free 87859 B,
+PSRAM 6561296 B, stacks have headroom. No camera/panel visual claim. Core 23/24
+(known guard only), viewer/tools 26/26, firmware build/flash pass. +16 B app
+context, +16 B queued log record; no simulation-state growth. Changes uncommitted.
+Final formatting-clean build was reflashed and left running normal auto-seed
+ae972274961ce928 (continuous-lower); startup/15-second checkpoints match too.
+The ten-minute captured measurements above belong to the earlier d331 test boot.
+
+Historical notes before the hardware review
+-------------------------------------------
+Latest fix (built, NOT flashed): endpoint confrontations now walk both original
+workers to separated safe positions on their actual platform. Early arrivals
+hold position. A genuine head-hit intention can wait through an unrelated
+afterlife instead of being discarded; it never overwrites the preceding death
+or replacement. Local hazards, preparation/evacuation, identity and timeout
+still win. No probability, speed, artwork or capacity change. Context memory
+unchanged; firmware binary +272 bytes. New deterministic regression tests pass.
+Six matched six-minute runs: attacks 9->13, cancellations 3->0; previously
+failing endpoint sequence now completes visibly in SDL. Fifteen-world observer
+batch: attacks 19->24, four zero-attack windows remain (no frequency guarantee).
+Thirty simulated hours covering all five families pass exact replay and all
+ownership/conservation/navigation/hazard checks: 2015 deaths/replacements,
+879 attacks, one cancelled intent. Normal throughput remains 87/96 <=60 s;
+existing post-quiet guard remains 81/96, not weakened. Core 22/23, viewer 25/25,
+firmware build/format/diff checks pass. See event_tuning.txt and the
+build/event_meeting_endpoint.mp4 and event_meeting_wait.mp4 native SDL sequences.
+The earlier flashed board reported one attack after about seven minutes;
+same-seed host timing differs, so these runs are not exact device replays.
+
+Latest follow-up: accepted retaliation claims both original workers, cancels
+ordinary work at safe platform handoffs, prevents redispatch, and makes the
+target face the attacker. Cargo/rope/equipment commitments finish safely first.
+Timeout is 120 s; local hazards/evacuation and incarnation checks still win.
+The whole-screen veto on ledge inspection is removed; actual local safety and
+construction priority remain. Retaliation probability is unchanged at 50% of
+eligible real head-hit offers. Shared aftermath scheduling no longer lets an
+automatic fall cancel a just-accepted confrontation during recovery.
+
+Matched 15-world six-minute tests: deaths 42->76, zero-death runs 1->0;
+attacks 12->14, zero-attack runs 7->5. An additional 14:37-start batch has no
+zero-death runs and four zero-attack runs. Final 360-hour continuous batch:
+21056 deaths, 7235 attacks; all ownership/safety checks pass. Separate 12-hour
+replay exact. Normal-relief throughput remains 87/96 <=60 s. The existing
+post-quiet guard still fails at 81/96 (mean +0.104 s versus flashed candidate).
+Core 22/23, viewer 25/25, firmware build successful; context size unchanged.
+Periodic serial logs now include root seed and event counters/phase/actors.
+This follow-up was flashed successfully on request; it remains uncommitted.
+No display/configuration changes.
+
+Read docs/building_clock_event_tuning.txt for implementation, measured event
+frequencies, reproduction and remaining targets. The old probability review
+below is preserved baseline evidence, NOT the current implementation.
+
+Screen-wide jittered opportunities replace parity/round-driven incidental
+cycles. Local hazards/work fronts replace the screen-wide construction veto.
+Real upkeep/paired reviews and retaliation can finish during unrelated work.
+Head hitboxes are anatomical rather than the old broad catch rectangle.
+All default timing/risk knobs are in building_clock_event_defaults in
+building_clock_upkeep.c. Requested frequencies are only partially achieved;
+do not infer output frequency from nominal opportunity intervals.
+
+15 worlds / 360 continuous simulated hours pass ownership/conservation checks;
+12-hour central-world exact replay passes. Firmware build and all 25 viewer
+tests pass. Core tests: 22/23 pass. IMPORTANT unresolved regression: post-quiet
+abrupt-rollover throughput is 81/96 <=60 s versus 87/96 committed baseline;
+the guard remains failing, not weakened. Separate 32-root normal-relief benchmark
+improves 85/96 -> 87/96 (90.6%). Context memory +184 host bytes, no heap/capacity
+increase. Hardware performance was not remeasured; no flash or commit.
+Pre-existing user sdkconfig edit remains untouched.
+
+Historical baseline review (before tuning; no gameplay changes in that review)
+----------------------------------
+Read docs/building_clock_event_probabilities.txt for the complete event model,
+source locations, tuning recommendations and normal-operation measurements.
+1,080 simulated hours: 15 worlds, all five families, natural minute progression
+and minute-ahead preparation. All ownership checks and 22 core tests passed;
+additional one-hour and 12-hour exact replays passed. Host observer/coverage only.
+The 2% retaliation roll accepted 34 of 1,711 eligible offers, but all 34 were
+cancelled during recovery through the critical-work guard; zero actual attacks.
+A follow-up trace confirms preparation taking over the available quiet window.
+Maintenance can restart during preparation and be interrupted next quantum:
+973,107 activity starts, only 369 completed station rounds; zero paired plans.
+Do not merely increase percentages before reviewing these scheduling issues.
+No probabilities, simulation behavior or firmware configuration changed. The
+pre-existing sdkconfig edit remains the user's. No commit or flash in this review.
+
+Previously implemented and committed retaliation (c797e90)
+--------------------------------------------------------
 
 Behavior and architecture
 -------------------------
