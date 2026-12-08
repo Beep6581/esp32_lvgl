@@ -1,0 +1,159 @@
+Clock - Builders animation review checklist
+==========================================
+
+User instruction: work through every animation not already fine-tuned.
+User said "start"; Q7 sheet reviewed and selected.
+NEXT: W7 - waiting: looking around and tapping a boot.
+W6 selected B: tucked elbows beside the turned torso while passing.
+Loaded workers retain their basket, sack or toolbox grip. Passing movement,
+depth offsets, speed and simulation state are unchanged.
+W6 sheet: build/animation_review/W6/passing_W6_choices.gif
+Half-speed review: build/animation_review/W6/passing_W6_slow.gif
+Rows: A current; B tuck elbows; C little wave; D tip hat; E palm offer;
+F arms in; G open palms; H look back. Actual simulated crossing in all rows.
+Host-only CLI: --passing-studies <existing-output-directory>.
+Production passing pose is now B; route/speed/depth behavior is unchanged.
+W5 selected B: the carrying hand grips the toolbox handle; free arm swings.
+Applies to walking with the existing three maintenance kits. Tool ownership,
+upkeep scheduling, action durations, movement and persistent memory unchanged.
+W5 sheet: build/animation_review/W5/tool_W5_choices.gif
+Rows: A current; B handle grip; C two hands; D shoulder hammer; E spanner;
+F box/spanner; G shoulder bag; H open caddy. Both hats/facings, native and 4x.
+Host-only CLI: --tool-studies <existing-output-directory>.
+W5 production pose is now B; other tools remain unselected host-only proposals.
+W4 selected E: shoulder sling. Live carried rubble ownership controls the
+visible sack. Normal ladder hands remain free; unloading moves the sack from
+the sling to the existing bay within the unchanged action duration.
+No inventory, route, speed, random-stream or persistent-memory change.
+W4 sheet: build/animation_review/W4/sack_W4_choices.gif
+Rows: A current; B two hands; C shoulder; D hip grip; E sling; F horizontal;
+G heavy load; H head balance. Both hats/facings, native and 4x.
+Host-only CLI: --sack-studies <existing-output-directory>.
+Production sack transport/recovery and walking remain unchanged.
+W3 selected B: two-handed basket, drawn with the worker in the shared renderer.
+Live load ownership/remaining contents determine the basket; no inventory,
+walking, navigation or simulation state changes. Ladder, rope, placement and
+machinery poses are preserved. No new persistent memory or randomness.
+W3 sheet: build/animation_review/W3/carry_W3_choices.gif
+Rows: A current; B two hands; C split load; D shoulder; E low basket;
+F back hod; G wooden tray; H hugged stack. Both hats/facings, native and 4x.
+Host-only CLI: --carry-studies <existing-output-directory>.
+Production material transport and walking remain unchanged.
+W2 provisionally selected B rung grip. User may revert to A later.
+Shared artwork: building_clock_climb_art.inc; USE_RUNG_GRIP_CLIMB = false
+restores original A. The host sheet keeps original A via CLIMB_REFERENCE_STUDY.
+Actual permanent/active temporary ladder rung origins are used; rope movement,
+navigation, timing, simulation randomness and persistent memory are unchanged.
+W2 sheet: build/animation_review/W2/climb_W2_choices.gif
+Rows: A current; B rung grip; C diagonal; D three point; E high knees;
+F close in; G pull/step; H back view. Both hats, up/down, native and 4x.
+Host-only CLI: --climb-studies <existing-output-directory>.
+W1 complete: user selected no change; retain existing walking.
+W1 sheet: build/animation_review/W1/walk_W1_choices.gif
+Rows: A current reference; B heel/toe; C compact; D purposeful; E heavy boots;
+F springy; G hands behind back; H jaunty. Both hats/facings, native and 4x.
+Host-only CLI: --walk-studies <existing-output-directory>.
+Production normal walking remains unchanged (W1 retained).
+Q7 complete: B quiet sip replaces old A; F stir/blow and H too hot added.
+All three run in the shared renderer. Selection uses seed, worker identity
+and work start time, remains fixed through each break, and draws no randomness.
+Existing 3.4-second solo / 4.2-second paired timing and scheduling are unchanged.
+Original review sheet: build/animation_review/Q7/tea_Q7_choices.gif
+Implemented preview: build/animation_review/Q7/tea_selected.gif
+Studies are host-only: building_clock_tea_studies.inc, invoked with
+building_clock_break_animation_tests --tea-studies <existing-output-directory>.
+Implemented preview: --tea-selected <existing-output-directory>.
+Contact sheets: eight rows; row 1 is the current reference, rows 2-8 are
+variations or entirely different takes. Preserve the game's logical pixel
+scale and keep native-size and enlarged views from overlapping.
+After Q7, continue through pending entries in the order below unless the user
+chooses another order. Update this checklist after each review/selection so
+none are skipped. Generating a sheet alone does not complete an entry.
+Do not treat an approved character design as approval of every motion.
+
+Pending
+-------
+[ ] W7  Waiting: looking around and tapping a boot
+[ ] W8  Rope preparation, alignment and horizontal repositioning
+[ ] W9  Rope descent and ascent
+[ ] W10 Suspended brick placement
+[ ] W11 Hammering/securing masonry
+[ ] W12 Shovelling and clearing rubble
+[ ] W13 Picking up, staging and transferring materials
+[ ] W14 Inspection with clipboard
+[ ] W15 Completion celebration: raised arms
+[ ] W16 Replacement worker entering the site
+[ ] Q8  Sitting/resting
+[ ] Q9  Watching nearby activity
+[ ] Q10 Stationary facing changes
+[ ] Q11 Sweeping a platform
+[ ] Q12 Tightening a girder joint
+[ ] Q13 Opening toolbox and servicing tools
+[ ] Q14 Two workers reviewing and passing a drawing
+[ ] Q15 Surveying with clipboard/notes
+[ ] A3  Losing footing, flailing and falling under gravity
+[ ] A4  Fatal fall's ballistic red-pixel splash
+[ ] A5  Angry retaliation reaction and approach
+[ ] M1  Worker dropping cheese; cheese falling onto platform
+[ ] M2  Mouse appearing/peeking out
+[ ] M3  Mouse walking and exploring/sniffing
+[ ] M4  Mouse running
+[ ] M5  Mouse climbing up/down ladders
+[ ] M6  Mouse skidding, turning and reacting
+[ ] M7  Mouse eating cheese
+[ ] M8  Flashing transformation into larger mouse
+[ ] M9  Enlarged mouse threatening/chasing cat
+[ ] M10 Cat walking and sniffing/searching
+[ ] M11 Cat noticing mouse and adopting hunting pose
+[ ] M12 Cat running/chasing mouse
+[ ] M13 Cat climbing up/down ladders
+[ ] M14 Cat startled/scared, then fleeing
+[ ] M15 Pursued animal jumping over its pursuer
+[ ] M16 Animals' final running/jumping exit
+[ ] E1  Crane pickup, lifting, horizontal transport and lowering
+[ ] E3  Worker loading/operating crane equipment
+[ ] E4  Optional rope-winch tending during actual vertical movement
+[ ] E5  Trolley pushing, wheel movement and loaded travel
+[ ] E6  Rubble sack hoisting into trolley
+[ ] E7  Trolley unloading into recovery chute
+[ ] E8  Recovery gate opening and sack dropping into hopper
+[ ] E9  Temporary ladder/scaffold growing upward and removal
+[ ] E12 Small dust/debris puffs from placement, landing and clearing
+[ ] E13 Colon pulse/blink
+
+Already fine-tuned / selected (do not repeat unless requested)
+-----------------------------------------------------------
+[x] Q7  Tea: B quiet sip, F stir/blow, H too hot; old A removed
+[x] W1  Normal walking: reviewed, retain current animation unchanged
+[x] W2  Ladder climbing: B provisionally selected; retain easy revert to A
+[x] W3  Carrying bricks/material bundles: B two-handed basket selected
+[x] W4  Carrying rubble sacks: E sling selected
+[x] W5  Carrying maintenance tools/toolbox: B handle grip selected
+[x] W6  Passing another worker: B tucked elbows selected
+[x] Q1  Smoking: cigarette, gestures and drifting smoke
+[x] Q2  Bottle drinking: raised bottle, tilted head and liquid
+[x] Q3  Backward over-the-shoulder bottle throw
+[x] Q4  Forward bottle throw
+[x] Q5  Bottle flight, rotation, impact and rolling glass fragments
+[x] Q6  Drunken walking/wobble at one-third walking speed
+[x] A1  Recoverable balance loss: one-foot pose
+[x] A2  Bottle-hit balance reaction (shared approved balance pose)
+[x] A6  Drawing knife from inner pocket
+[x] A7  Repeated downward stabbing: Down C
+[x] A8  Repeated upward stabbing: shortened forearm
+[x] A9  Continuous bleeding with intensity increasing after initial strikes
+[x] A10 Victim toppling and sinking into stationary blood pool
+[x] A11 Angel: solid white Wing C, hard hat only
+[x] A12 Demon: B2 body, T1 tail
+[x] E2  Crane unloading and empty-hook retraction corrected
+[x] E10 Progressive individual-brick collapse
+[x] E11 Material placement becoming installed masonry
+
+Approved appearances/corrections, not blanket motion approval:
+- Mixed hard-hat and flat-cap workers.
+- Cat C4-D: lean gray/purple, prominent green eyes.
+- Mouse reference design with lavender whiskers.
+- Animal climbing tails flip vertically between ascent and descent.
+
+Not an existing complete animation: functional lift operation. Do not add a
+new machinery system as part of this review merely to complete the list.

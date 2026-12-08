@@ -781,9 +781,60 @@ static void test_retaliation_rollovers(void) {
     puts("Generated-world unrelated rollovers during strikes and after death: encounter/replacement and reconstruction completed safely");
 }
 
+/* Movement/carrying studies share the accepted worker head and torso. */
+static void worker_study_body(building_clock_surface_t* renderer, building_clock_scene_snapshot_t* scene, unsigned design, int x, int y);
+
+#include "building_clock_carry_studies.inc"
+#include "building_clock_climb_studies.inc"
+#include "building_clock_passing_studies.inc"
+#include "building_clock_sack_studies.inc"
+#include "building_clock_tea_studies.inc"
+#include "building_clock_tool_studies.inc"
+#include "building_clock_walk_studies.inc"
+
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
+    if (argc == 3 && strcmp(argv[1], "--tea-studies") == 0) {
+        save_tea_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--tea-selected") == 0) {
+        save_selected_tea(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--walk-studies") == 0) {
+        save_walk_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--climb-studies") == 0) {
+        save_climb_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--carry-studies") == 0) {
+        save_carry_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--sack-studies") == 0) {
+        save_sack_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--tool-studies") == 0) {
+        save_tool_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--passing-studies") == 0) {
+        save_passing_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
     SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
     building_clock_surface_t* renderer = canvas == NULL ? NULL : building_clock_sdl_surface_create(canvas);
     if (renderer == NULL)
@@ -792,6 +843,12 @@ int main(int argc, char** argv) {
     building_clock_scene_snapshot_t scene;
     prepare_break_scene(&scene, &world);
     test_mixed_worker_designs(renderer, canvas, &scene);
+    test_selected_tea(renderer, canvas);
+    test_selected_climb(renderer, canvas);
+    test_selected_carry(renderer, canvas);
+    test_selected_sack(renderer, canvas);
+    test_selected_tool(renderer, canvas);
+    test_selected_passing(renderer, canvas);
     if (argc == 3 && strcmp(argv[1], "--builder-designs") == 0)
         save_builder_design_sheets(argv[2]);
     if (argc == 3 && strcmp(argv[1], "--drinking-studies") == 0)
