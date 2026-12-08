@@ -787,14 +787,26 @@ static void worker_study_body(building_clock_surface_t* renderer, building_clock
 #include "building_clock_carry_studies.inc"
 #include "building_clock_climb_studies.inc"
 #include "building_clock_passing_studies.inc"
+#include "building_clock_rope_setup_studies.inc"
 #include "building_clock_sack_studies.inc"
 #include "building_clock_tea_studies.inc"
 #include "building_clock_tool_studies.inc"
+#include "building_clock_wait_studies.inc"
 #include "building_clock_walk_studies.inc"
 
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
+    if (argc == 3 && strcmp(argv[1], "--rope-setup-studies") == 0) {
+        save_rope_setup_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--wait-studies") == 0) {
+        save_wait_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
     if (argc == 3 && strcmp(argv[1], "--tea-studies") == 0) {
         save_tea_studies(argv[2]);
         SDL_Quit();
@@ -849,6 +861,8 @@ int main(int argc, char** argv) {
     test_selected_sack(renderer, canvas);
     test_selected_tool(renderer, canvas);
     test_selected_passing(renderer, canvas);
+    test_selected_wait(renderer, canvas);
+    test_selected_rope_setup(renderer, canvas);
     if (argc == 3 && strcmp(argv[1], "--builder-designs") == 0)
         save_builder_design_sheets(argv[2]);
     if (argc == 3 && strcmp(argv[1], "--drinking-studies") == 0)

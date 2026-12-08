@@ -3,7 +3,25 @@ Clock - Builders animation review checklist
 
 User instruction: work through every animation not already fine-tuned.
 User said "start"; Q7 sheet reviewed and selected.
-NEXT: W7 - waiting: looking around and tapping a boot.
+NEXT: W9 - rope descent and ascent.
+W8 selected E: hand reel during roof alignment and suspended horizontal travel.
+Hands follow position-driven controller motion; suspended legs tuck into the
+harness. Vertical travel, placement, waiting, routes and durations unchanged.
+W8 sheet: build/animation_review/W8/rope_setup_W8_choices.gif
+Rows: A current; B clip check; C pull cord; D high grip; E hand reel;
+F guide/brake; G overhand pull; H compact rig. Both hats, native and 4x.
+Host-only CLI: --rope-setup-studies <existing-output-directory>.
+Uses actual ALIGN/SHIFT recordings from the default-seed single-digit rebuild.
+No new preparation pause, route, timing, persistent state or randomness.
+Selected E now uses the shared artwork in both reference and selected rows.
+W7 selected D: folded arms and boot tapping, alternating with a relaxed stance.
+Applies to empty-handed ground waits; cargo, tools, ropes and balance reactions
+retain their existing poses. Uses existing wait elapsed time, no new state.
+W7 sheet: build/animation_review/W7/wait_W7_choices.gif
+Rows: A current; B look/tap; C hands on hips; D folded arms; E scratch hat;
+F check watch; G shoulder stretch; H hands behind. Both hats/facings, 1x/4x.
+Host-only CLI: --wait-studies <existing-output-directory>.
+Production waiting artwork is D; scheduling, movement and simulation unchanged.
 W6 selected B: tucked elbows beside the turned torso while passing.
 Loaded workers retain their basket, sack or toolbox grip. Passing movement,
 depth offsets, speed and simulation state are unchanged.
@@ -39,15 +57,16 @@ Rows: A current; B two hands; C split load; D shoulder; E low basket;
 F back hod; G wooden tray; H hugged stack. Both hats/facings, native and 4x.
 Host-only CLI: --carry-studies <existing-output-directory>.
 Production material transport and walking remain unchanged.
-W2 provisionally selected B rung grip. User may revert to A later.
-Shared artwork: building_clock_climb_art.inc; USE_RUNG_GRIP_CLIMB = false
-restores original A. The host sheet keeps original A via CLIMB_REFERENCE_STUDY.
+W2 confirmed B rung grip. Original A's revert switch and host override removed.
+Shared artwork: building_clock_climb_art.inc. Ladder climbing always uses B;
+rope/non-ladder poses are still required and are unchanged.
 Actual permanent/active temporary ladder rung origins are used; rope movement,
 navigation, timing, simulation randomness and persistent memory are unchanged.
 W2 sheet: build/animation_review/W2/climb_W2_choices.gif
-Rows: A current; B rung grip; C diagonal; D three point; E high knees;
+Historical review rows: A original; B rung grip; C diagonal; D three point; E high knees;
 F close in; G pull/step; H back view. Both hats, up/down, native and 4x.
 Host-only CLI: --climb-studies <existing-output-directory>.
+Regenerated sheets now use selected B in both reference and selected rows.
 W1 complete: user selected no change; retain existing walking.
 W1 sheet: build/animation_review/W1/walk_W1_choices.gif
 Rows: A current reference; B heel/toe; C compact; D purposeful; E heavy boots;
@@ -73,8 +92,6 @@ Do not treat an approved character design as approval of every motion.
 
 Pending
 -------
-[ ] W7  Waiting: looking around and tapping a boot
-[ ] W8  Rope preparation, alignment and horizontal repositioning
 [ ] W9  Rope descent and ascent
 [ ] W10 Suspended brick placement
 [ ] W11 Hammering/securing masonry
@@ -125,11 +142,13 @@ Already fine-tuned / selected (do not repeat unless requested)
 -----------------------------------------------------------
 [x] Q7  Tea: B quiet sip, F stir/blow, H too hot; old A removed
 [x] W1  Normal walking: reviewed, retain current animation unchanged
-[x] W2  Ladder climbing: B provisionally selected; retain easy revert to A
+[x] W2  Ladder climbing: B confirmed; original A revert support removed
 [x] W3  Carrying bricks/material bundles: B two-handed basket selected
 [x] W4  Carrying rubble sacks: E sling selected
 [x] W5  Carrying maintenance tools/toolbox: B handle grip selected
 [x] W6  Passing another worker: B tucked elbows selected
+[x] W7  Waiting: D folded arms and boot tapping selected
+[x] W8  Rope alignment and repositioning: E hand reel selected
 [x] Q1  Smoking: cigarette, gestures and drifting smoke
 [x] Q2  Bottle drinking: raised bottle, tilted head and liquid
 [x] Q3  Backward over-the-shoulder bottle throw

@@ -9,11 +9,7 @@ static int climb_study_rung(int world_y, int offset) {
 }
 
 static void draw_climb_study(building_clock_surface_t* renderer, building_clock_scene_snapshot_t* scene, unsigned variant, unsigned design, bool descending) {
-    if (variant == 0U) {
-        draw_worker_study(renderer, scene, 0U, false, design, CLIMB_REFERENCE_STUDY);
-        return;
-    }
-    if (variant == 1U) {
+    if (variant == 0U || variant == 1U) {
         draw_worker_design(renderer, scene, 0U, false, design);
         return;
     }
@@ -112,7 +108,7 @@ static void draw_climb_study(building_clock_surface_t* renderer, building_clock_
 }
 
 static void save_climb_studies(const char* directory) {
-    static const char* labels[8] = {"A ORIGINAL / REF", "B RUNG GRIP", "C DIAGONAL", "D THREE POINT", "E HIGH KNEES", "F CLOSE IN", "G PULL + STEP", "H BACK VIEW"};
+    static const char* labels[8] = {"A CURRENT / REF", "B SELECTED / SAME", "C DIAGONAL", "D THREE POINT", "E HIGH KNEES", "F CLOSE IN", "G PULL + STEP", "H BACK VIEW"};
     static const char* headings[4] = {"HARD HAT UP", "HARD HAT DOWN", "FLAT CAP UP", "FLAT CAP DOWN"};
     SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1184, 1232, 16, SDL_PIXELFORMAT_RGB565);
     assert(canvas != NULL);
@@ -140,7 +136,7 @@ static void save_climb_studies(const char* directory) {
         scene.state.elapsed_ms = ms;
         set_color(renderer, COLOR_BACKGROUND);
         (void)building_clock_draw_clear(renderer);
-        draw_text(renderer, 10, 8, 1, COLOR_WORKER, "W2 / LADDER CLIMB / A ACTUAL REFERENCE + SEVEN HOST-ONLY STUDIES");
+        draw_text(renderer, 10, 8, 1, COLOR_WORKER, "W2 / LADDER CLIMB / A-B SELECTED RUNG GRIP + SIX HOST-ONLY STUDIES");
         draw_text(renderer, 10, 24, 1, COLOR_WORKER, "NATIVE + EXACT 4X / CAMERA TRACKS CLIMBER / SAME LADDER, RUNG SPACING AND CLIMB SPEED");
         for (unsigned group = 0U; group < 4U; group++)
             draw_text(renderer, 150 + (int)group * 240, 46, 1, COLOR_WORKER, headings[group]);

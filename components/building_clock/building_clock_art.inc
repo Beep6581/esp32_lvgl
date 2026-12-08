@@ -693,6 +693,16 @@ static inline bool toolbox_handle_carry(const building_clock_worker_t* worker) {
            worker->rope.phase == BUILDING_CLOCK_ROPE_NONE;
 }
 
+static inline bool folded_wait_pose(const building_clock_worker_t* worker) {
+    return worker->state == BUILDING_CLOCK_WORKER_WAIT && worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE &&
+           worker->carried_load_id >= BUILDING_CLOCK_MAX_LOADS && worker->carried_debris_id >= BUILDING_CLOCK_MAX_DEBRIS_PIECES && !carrying_upkeep_tool(worker);
+}
+
+static inline bool rope_reel_pose(const building_clock_worker_t* worker) {
+    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && worker->state == BUILDING_CLOCK_WORKER_WALK &&
+           (worker->rope.phase == BUILDING_CLOCK_ROPE_ALIGN || worker->rope.phase == BUILDING_CLOCK_ROPE_SHIFT);
+}
+
 static inline void draw_toolbox(building_clock_surface_t* renderer, int x, int y, bool open) {
     fill_rect(renderer, x - 5, y - 5, 11, 5, COLOR_BOOTS);
     fill_rect(renderer, x - 4, y - 4, 9, 2, COLOR_MASONRY);
@@ -1631,7 +1641,7 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const bool head_tilt = bottle_break && break_ms >= 500U && break_ms < 1400U;
     const bool climbing = worker->state == BUILDING_CLOCK_WORKER_CLIMB;
     climbing_ladder_t ladder = {0};
-    const bool rung_grip = USE_RUNG_GRIP_CLIMB && study != CLIMB_REFERENCE_STUDY && climbing_ladder(scene, worker, &ladder);
+    const bool rung_grip = climbing_ladder(scene, worker, &ladder);
     const bool moving = worker->state == BUILDING_CLOCK_WORKER_WALK || worker->state == BUILDING_CLOCK_WORKER_PUSH ||
                         (worker->reserved_edge_id < scene->world->navigation.edge_count && worker->state != BUILDING_CLOCK_WORKER_WAIT);
     const bool sitting = worker->state == BUILDING_CLOCK_WORKER_REST;
@@ -1640,6 +1650,10 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const bool basket_carry = two_handed_carry(scene, worker_id);
     const bool sack_sling = slung_debris(scene, worker_id);
     const bool toolbox_grip = toolbox_handle_carry(worker);
+    const bool rope_reel = rope_reel_pose(worker);
+    const bool waiting_pose = folded_wait_pose(worker);
+    const unsigned wait_ms = worker->state_elapsed_ms % 4800U;
+    const bool arms_folded = waiting_pose && wait_ms >= 1000U && wait_ms < 3400U;
     const bool passing_tuck = worker->passing_side != 0 && worker->state == BUILDING_CLOCK_WORKER_WALK && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE && !carrying && !toolbox_grip;
     /* Feet remain on the real surface. The upper body sways a few logical
      * pixels; rendering does not alter graph position, cargo or movement speed. */
@@ -1756,7 +1770,21 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const int leg = moving && !climbing ? stride[frame] : 1;
     const int foot_y = climbing ? (frame < 4U ? -3 : 0) : 0;
     const int feet_x = x - sway_x;
-    if (rung_grip) {
+    if (rope_reel && worker->position.y > worker->rope.anchor.y) {
+        /* Suspended horizontal travel: sit in the harness, not a walk in air. */
+        draw_limb(renderer, x - 1, y - 5, x - direction * 5, y - 4, uniform);
+        draw_limb(renderer, x - direction * 5, y - 4, x - direction * 4, y - 1, uniform);
+        fill_rect(renderer, x - direction * 4 - 1, y - 1, 4, 2, COLOR_BOOTS);
+        draw_limb(renderer, x + 1, y - 5, x + direction * 5, y - 3, uniform);
+        draw_limb(renderer, x + direction * 5, y - 3, x + direction * 4, y, uniform);
+        fill_rect(renderer, x + direction * 4 - 1, y, 4, 2, COLOR_BOOTS);
+    } else if (waiting_pose) {
+        const int lift = arms_folded && wait_ms / 240U % 2U == 0U ? -1 : 0;
+        draw_limb(renderer, x - direction, y - 5, x - direction * 3, y, uniform);
+        draw_limb(renderer, x + direction, y - 5, x + direction * 3, y + lift, uniform);
+        fill_rect(renderer, x - direction * 3 - 1, y, 4, 2, COLOR_BOOTS);
+        fill_rect(renderer, x + direction * 3 - 1, y + lift, 4, 2, COLOR_BOOTS);
+    } else if (rung_grip) {
         draw_rung_grip_climb(renderer, scene, worker, &ladder, x, y, uniform, sleeve, skin);
     } else {
         draw_limb(renderer, x - 1, y - 5 + crouch, feet_x - leg - (sitting ? 3 : 0), y + foot_y, uniform);
@@ -1908,7 +1936,7 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     } else if (worker->state == BUILDING_CLOCK_WORKER_WAIT || worker->state == BUILDING_CLOCK_WORKER_WATCH || worker->state == BUILDING_CLOCK_WORKER_AVOID_DANGER) {
         right_x = x + direction * 5;
         right_y = frame < 4U ? head_y + 2 : y - 6;
-        if (worker->state == BUILDING_CLOCK_WORKER_WAIT && frame == 0U) {
+        if (worker->state == BUILDING_CLOCK_WORKER_WAIT && !waiting_pose && frame == 0U) {
             /* A boot tap and a look towards the blocked route, not a UI icon. */
             fill_rect(renderer, x + direction * 4, y - 1, 3, 2, COLOR_BOOTS);
         }
@@ -1950,7 +1978,34 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         draw_limb(renderer, x - direction * 5, y - 7, x + direction * 3, y - 10, COLOR_ROPE);
         draw_limb(renderer, x + direction * 3, y - 10, x - direction * 3, y - 4, COLOR_ROPE);
     }
-    if (passing_tuck) {
+    if (rope_reel) {
+        /* W8 E: brace the controller with one hand and turn it with the other.
+         * The position-driven beat stops when the builder stops travelling. */
+        static const int8_t reel_x[4] = {5, 6, 5, 4};
+        static const int8_t reel_y[4] = {-10, -9, -8, -9};
+        const unsigned beat = (unsigned)((abs(worker->position.x) + abs(worker->position.y)) / 3) % 4U;
+        const int hand_x = x + direction * reel_x[beat], hand_y = y + reel_y[beat];
+        draw_limb(renderer, x, y - 5, hand_x, hand_y, COLOR_ROPE);
+        fill_rect(renderer, x - 1, y - 8, 3, 5, COLOR_STEEL);
+        draw_limb(renderer, x - direction * 2, y - 9, x - direction * 4, y - 8, uniform);
+        draw_limb(renderer, x - direction * 4, y - 8, x + direction * 3, y - 9, sleeve);
+        fill_rect(renderer, x + direction * 3, y - 9, 2, 2, skin);
+        draw_limb(renderer, x + direction * 2, y - 9, x + direction * 5, y - 6, uniform);
+        draw_limb(renderer, x + direction * 5, y - 6, hand_x, hand_y, sleeve);
+        fill_rect(renderer, hand_x, hand_y, 2, 2, skin);
+    } else if (waiting_pose) {
+        /* W7 D: relax, fold the arms and tap a boot. Cargo and equipment
+         * retain their existing grip; no scheduling or wait time is changed. */
+        const int back_x = arms_folded ? 2 : -5, back_y = arms_folded ? -7 : -5;
+        const int front_x = arms_folded ? -1 : 5, front_y = arms_folded ? -8 : -5;
+        const int elbow_y = arms_folded ? -6 : -7;
+        draw_limb(renderer, x - direction * 2, y - 9, x - direction * 4, y + elbow_y, uniform);
+        draw_limb(renderer, x - direction * 4, y + elbow_y, x + direction * back_x, y + back_y, sleeve);
+        fill_rect(renderer, x + direction * back_x, y + back_y, 2, 2, skin);
+        draw_limb(renderer, x + direction * 2, y - 9, x + direction * 4, y + elbow_y, uniform);
+        draw_limb(renderer, x + direction * 4, y + elbow_y, x + direction * front_x, y + front_y, sleeve);
+        fill_rect(renderer, x + direction * front_x, y + front_y, 2, 2, skin);
+    } else if (passing_tuck) {
         /* W6 B: tuck both elbows beside the turned torso. Loaded workers
          * retain their basket, sack or toolbox grip instead. */
         draw_limb(renderer, x - direction * 2, y - 9, x - direction * 3, y - 8, uniform);

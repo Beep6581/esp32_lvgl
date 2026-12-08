@@ -1,7 +1,4 @@
-/* Provisional W2 selection B. Set false to restore the original climb A. */
-static const bool USE_RUNG_GRIP_CLIMB = true;
-static const unsigned CLIMB_REFERENCE_STUDY = 8U;
-
+/* Selected W2 rung-grip animation, aligned with the actual ladder geometry. */
 typedef struct {
     int x, first_rung, last_rung;
 } climbing_ladder_t;
