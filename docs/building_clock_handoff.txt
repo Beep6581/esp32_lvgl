@@ -1,4 +1,89 @@
-Clock - Builders incremental handoff: hardware verification/reliability
+Clock - Builders incremental handoff: post-quiet dispatch correction
+2026-12-11; baseline ea67fc3; buildclock.
+
+Latest changes
+--------------
+ea67fc3 commits the reviewed one-pixel-rebound hammer, steady plumb line and
+Q15 C binoculars. Binoculars are shared firmware/SDL artwork used by idle
+watchers facing active digit work; the plumb line stays a separate survey pose.
+See building_clock_animation_review.txt for selections and previews.
+
+The previously failing post-quiet throughput guard is now fixed, not weakened.
+An interrupted platform activity could retain a remote graph anchor, making
+its worker walk back along a girder before retracing the same surface for work.
+Dispatch now chooses the nearest existing broad, same-platform anchor whose
+approach avoids active hazards. It reserves the replacement before releasing
+the old anchor. The worker physically walks to it before traversing the route;
+no new geometry/edges, teleports, quicker movement or action shortcuts.
+
+Maintenance previously checked only pickups within a 96-unit screen radius,
+which could exclude useful distant work even when this worker was best placed.
+It now yields when normal dispatch actually succeeds, still at the existing
+250-ms inspection cadence. Unassigned, unsafe or unsuitable jobs do not cancel
+the activity. This is not a screen-wide construction veto.
+
+Dispatch ETA includes the physical return to the anchor and existing drunken
+walking, including expiry partway through a route. Climbing is not slowed.
+The per-assignment route-cost cache includes worker identity because workers
+sharing endpoints can have different intoxication. It still has 16 entries;
+the new key byte occupies padding. Nine anchor IDs are local working storage,
+computed once per scan. No persistent memory/capacity or RNG-stream change.
+Accepted animations, one-third drunk speed, event probabilities, construction
+durations, renderer and display configuration are unchanged.
+
+Matched host results
+-------------------
+32 roots x three abrupt single-digit changes after 15-22.75 s of quiet activity:
+                           ea67fc3           fixed
+  stable within 60 s       81/96 (84.4%)     87/96 (90.6%)
+  mean                    52.984 s          51.338 s
+  maximum                 74.500 s          64.750 s
+  per-scenario counts     27/27/27          28/29/30 (out of 32 each)
+No timeout or evacuation failures. The original >=87 assertion remains active.
+
+Separate normal-start benchmark, same 32 roots, six plus normal relief:
+single-digit pass count remains 87/96. Means improve 51.964->51.746 s (7->8),
+51.812->51.657 s (1->2), 49.792->49.143 s (8->9), 94.110->93.312 s (14:59)
+and 141.889->140.515 s (midnight). Multi-digit work is still much slower than
+single-digit work; no claim that all rollovers finish within a minute.
+
+Two continuous hours per family, without resetting between minutes, with exact
+replay and ownership/conservation checks (10 simulated hours total): single
+changes stable within the minute are 100->106, 106->106, 105->104, 106->106,
+51->58 out of 107 per family. No route failures or capacity delays. All five
+fixed-target diagnostic drains clear transports/debris/temporary access and
+account for inventory; drain time is excluded from continuous throughput.
+Central machinery remains a significant natural-operation outlier (58/107),
+not solved by this focused fix; the aggregate normal-start benchmark and the
+abrupt post-quiet guard must not be confused with that result.
+
+Verification
+------------
+Core 24/24 and viewer/tools 28/28 pass. New focused cases cover physical rejoin,
+reservation cleanup, upkeep beyond the old radius, unsafe approaches, sober vs
+drunk dispatch, expiry, unmodified climbing and same-node/different-worker cache
+keys. The old character-animation fixture now advances state_elapsed_ms as
+real actions do, fixing its frozen inspection pose without changing artwork.
+Host memory remains worker=352 B, semantic state=11320 B, context=12472 B.
+Firmware builds and was flashed on /dev/ttyACM0. Normal auto-seed boot
+4c7b54d40dfbf753 (split/bridge), dated fallback 1984-10-26 14:37:00. Captured
+125 seconds in two windows, spanning simulation 0-145 s (a gap between readers).
+The first minute rebuild completed and the next minute started normally.
+World/initial fingerprints and all 25 captured five-second checkpoints match
+the SDL simulator through 145000 ms. No simulation/route errors, reset, late
+catch-up pass or render fallback. Internal free 87827 B and PSRAM 6560192 B
+remain constant; minimum free stacks simulation/render=2864/5388 B. Observed
+simulation step maximum 27.005 ms. Changed-image submission 18.9-33.3 FPS;
+quiet identical images are intentionally skipped. Raster maximum 36.530 ms,
+60 late presentations in the captured windows. These are one-world functional
+smoke measurements, not matched before/after hardware performance or optical
+LCD smoothness measurements. No camera/panel visual claim.
+Application image 0xd14b0 B, 18% partition free (+2288 B versus the preceding
+verified animation image). No display, timing, cache or PSRAM setting changes.
+The user's local sdkconfig and reference images are excluded from commits.
+
+Historical handoff: hardware verification/reliability
+===================================================
 2026-12-08; baseline c797e90; buildclock; changes uncommitted.
 
 Current worktree

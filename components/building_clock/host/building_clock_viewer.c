@@ -753,6 +753,7 @@ static bool check_character_animation(building_clock_surface_t* renderer, SDL_Su
             building_clock_worker_t* worker = &viewer->scene.state.workers[0];
             *worker = (building_clock_worker_t){
                 .state = (building_clock_worker_state_kind_t)state,
+                .state_elapsed_ms = frame * 110U,
                 .position = {(int16_t)(frame * 3U), 0},
                 .facing = BUILDING_CLOCK_FACING_RIGHT,
                 .reserved_edge_id = (state == BUILDING_CLOCK_WORKER_WALK || state == BUILDING_CLOCK_WORKER_CLIMB || state == BUILDING_CLOCK_WORKER_CARRY) ? 0U : BUILDING_CLOCK_INVALID_EDGE_ID,

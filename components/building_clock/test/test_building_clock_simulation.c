@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define GENERATED_WORLD_COUNT 16U
@@ -708,6 +709,79 @@ static void test_dispatch_cost_cache_capacity(void) {
     expect_true(simulation.state.workers[0].route_node_ids[1] == 9, "winning full route remains correct after repeated pickup targets");
 }
 
+static void test_platform_dispatch_rejoin(void) {
+    for (unsigned maintenance = 0U; maintenance < 3U; maintenance++) {
+        building_clock_world_t world;
+        initialize_world(&world, 3U);
+        world.navigation.nodes[1].position.x = 100;
+        world.navigation.nodes[2].position = (building_clock_point_t){100, 200};
+        world.platform_count = 2U;
+        world.platforms[0] = (building_clock_platform_t){.x_start = 0, .x_end = 120, .surface_y = 100};
+        world.platforms[1] = (building_clock_platform_t){.x_start = 80, .x_end = 120, .surface_y = 200};
+        add_spawn(&world, 0U);
+        add_edge(&world, 0U, 1U, BUILDING_CLOCK_NAV_EDGE_WALK, 100U, 2U);
+        add_edge(&world, 1U, 2U, BUILDING_CLOCK_NAV_EDGE_CLIMB, 100U, 2U);
+        building_clock_simulation_t s;
+        expect_true(building_clock_simulation_init(&s, &world, 1U) == BUILDING_CLOCK_SIMULATION_OK, "platform-rejoin fixture initializes");
+        building_clock_worker_t* worker = &s.state.workers[0];
+        worker->position.x = 80;
+        worker->platform_activity_position = worker->position;
+        worker->platform_activity_phase = BUILDING_CLOCK_PLATFORM_REST;
+        if (maintenance != 0U) {
+            worker->site_activity = BUILDING_CLOCK_UPKEEP_TEA;
+            worker->site_phase = BUILDING_CLOCK_UPKEEP_WORK;
+            worker->site_station_id = 0U;
+        }
+        if (maintenance == 2U) {
+            s.state.hazard_count = 1U;
+            s.state.hazards[0].area = (building_clock_rect_t){90, 90, 5, 20};
+        }
+        const building_clock_simple_job_spec_t spec = job_spec(BUILDING_CLOCK_JOB_INSPECT, 2U, 0U, 100U);
+        uint8_t job;
+        expect_true(building_clock_simulation_add_job(&s, &world, &spec, &job) == BUILDING_CLOCK_SIMULATION_OK, "job beyond old local-upkeep radius is queued");
+        for (unsigned tick = 0U; tick < 5U; tick++) {
+            const building_clock_point_t before = worker->position;
+            run_for(&s, &world, 50U, 50U);
+            expect_true(worker->position.y == 100 && abs(worker->position.x - before.x) <= 5, "interrupted worker walks physically to the new anchor without teleporting");
+        }
+        if (maintenance == 2U) {
+            expect_true(s.state.jobs[job].status == BUILDING_CLOCK_JOB_PENDING && worker->current_node_id == 0U && worker->position.x == 80 && worker->site_activity == BUILDING_CLOCK_UPKEEP_TEA,
+                        "unsafe rejoin does not claim work, move the anchor or interrupt maintenance");
+            continue;
+        }
+        expect_true(s.state.jobs[job].reserved_worker_id == 0U && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE && worker->current_node_id == 1U,
+                    "rest/maintenance yields to useful work and rejoins the nearby existing node");
+        expect_true(worker->route_node_ids[0] == 1U && worker->route_node_ids[1] == 2U && worker->route_edge_count == 1U, "new route does not retrace the old girder anchor");
+        expect_true(building_clock_navigation_node_owner_mask(&world, &s.navigation, 0U) == 0U, "old anchor reservation is released");
+        run_for(&s, &world, 4000U, 50U);
+        expect_true(s.state.jobs[job].status == BUILDING_CLOCK_JOB_COMPLETE && all_edge_reservations_clear(&world, &s) && worker_occupancy_is_consistent(&world, &s),
+                    "rejoined work completes with clean reservations");
+    }
+}
+
+static void test_dispatch_drunk_eta(void) {
+    /* A nominally nearer drunk worker must not block a faster sober worker.
+     * Conversely, climbing and intoxication expiring en route remain normal. */
+    for (unsigned mode = 0U; mode < 5U; mode++) {
+        building_clock_world_t world;
+        initialize_world(&world, 3U);
+        add_spawn(&world, 0U);
+        add_spawn(&world, 1U);
+        if (mode == 4U)
+            add_spawn(&world, 1U); /* Shared endpoint, different drunkenness. */
+        add_edge(&world, 0U, 2U, BUILDING_CLOCK_NAV_EDGE_WALK, 100U, 2U);
+        add_edge(&world, 1U, 2U, mode == 2U ? BUILDING_CLOCK_NAV_EDGE_CLIMB : BUILDING_CLOCK_NAV_EDGE_WALK, mode == 2U ? 10U : 50U, 2U);
+        building_clock_simulation_t s;
+        expect_true(building_clock_simulation_init(&s, &world, mode == 4U ? 3U : 2U) == BUILDING_CLOCK_SIMULATION_OK, "dispatch-ETA fixture initializes");
+        s.state.workers[1].drunk_until_ms = mode == 0U ? 0U : mode == 3U ? 125U : 8000U;
+        const building_clock_simple_job_spec_t spec = job_spec(BUILDING_CLOCK_JOB_INSPECT, 2U, 0U, 100U);
+        uint8_t job;
+        expect_true(building_clock_simulation_add_job(&s, &world, &spec, &job) == BUILDING_CLOCK_SIMULATION_OK, "ETA fixture queues work");
+        run_for(&s, &world, 50U, 50U);
+        expect_true(s.state.jobs[job].reserved_worker_id == (mode == 4U ? 2U : mode == 1U ? 0U : 1U), "dispatch compares individual walking ETA, without slowing climbing or ignoring expiry");
+    }
+}
+
 static uint8_t append_generated_targets(const building_clock_world_t* world, uint8_t targets[BUILDING_CLOCK_MAX_JOBS]) {
     uint8_t count = 0U;
     targets[count++] = world->depots[0].access_node_id;
@@ -842,6 +916,8 @@ int main(void) {
     test_machinery_route_is_not_assigned();
     test_active_hazard_blocks_ordinary_route();
     test_dispatch_cost_cache_capacity();
+    test_platform_dispatch_rejoin();
+    test_dispatch_drunk_eta();
     test_generated_world_integration();
     test_long_run();
 

@@ -54,6 +54,8 @@ Known baseline failure: the post-quiet throughput assertion requires 87/96
 within 60 seconds, but both original ambient code and this implementation
 deliver 81/96, mean 52984 ms, max 74500 ms. All 96 completion times match;
 no timeout or evacuation failures. Not corrected in this animation-only change.
+Subsequent dispatch correction resolves that guard: 87/96, mean 51338 ms,
+max 64750 ms, with the same test threshold. See building_clock_handoff.txt.
 Q15 equipment follow-up: A current notes, B-D lower/steady/sight a plumb
 line, E-H use binoculars toward active digit masonry (not a stable digit).
 Both directions and hat designs, native pixel scale; host-only proposals.

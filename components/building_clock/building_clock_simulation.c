@@ -1056,6 +1056,28 @@ static uint32_t route_duration_ms(const building_clock_world_t* world, const bui
     return total;
 }
 
+/* Predict the existing one-third walking speed, including expiry partway
+ * through a trip. This changes dispatch estimates, not actual movement. */
+static uint32_t dispatch_walk_ms(const building_clock_worker_t* worker, uint64_t start_ms, uint32_t movement_ms) {
+    if (movement_ms == 0U || worker->drunk_until_ms <= start_ms)
+        return movement_ms;
+    const uint32_t slow_ms = (uint32_t)(worker->drunk_until_ms - start_ms);
+    const uint32_t credit = (uint32_t)(worker->drunk_until_ms / BUILDING_CLOCK_DRUNK_WALK_FACTOR - start_ms / BUILDING_CLOCK_DRUNK_WALK_FACTOR);
+    return movement_ms <= credit ? movement_ms * BUILDING_CLOCK_DRUNK_WALK_FACTOR - (uint32_t)(start_ms % BUILDING_CLOCK_DRUNK_WALK_FACTOR) : slow_ms + movement_ms - credit;
+}
+
+static uint32_t dispatch_travel_ms(const building_clock_world_t* world, const building_clock_route_t* route, const building_clock_worker_t* worker, uint64_t start_ms) {
+    uint32_t total = 0U;
+    for (uint8_t index = 0U; index < route->edge_count; index++) {
+        const building_clock_nav_edge_t* edge = &world->navigation.edges[route->edge_ids[index]];
+        const bool climbing = edge->kind == BUILDING_CLOCK_NAV_EDGE_CLIMB ||
+                              (edge->kind == BUILDING_CLOCK_NAV_EDGE_TEMP_CONNECTION && world->navigation.nodes[edge->from_node_id].position.y != world->navigation.nodes[edge->to_node_id].position.y);
+        const uint32_t duration = traversal_duration(world, edge);
+        total += climbing ? duration : dispatch_walk_ms(worker, start_ms + total, duration);
+    }
+    return total;
+}
+
 static uint32_t rope_return_ms(const building_clock_world_t* world, const building_clock_worker_t* worker) {
     const building_clock_point_t home = world->navigation.nodes[worker->current_node_id].position;
     int32_t dx = (int32_t)home.x - worker->position.x;
@@ -1084,6 +1106,7 @@ static uint32_t local_release_ms(const building_clock_simulation_t* simulation, 
 typedef struct {
     uint8_t from, to;
     bool safe;
+    uint8_t worker_id;
     uint32_t duration_ms;
 } dispatch_route_cost_t;
 
@@ -1094,12 +1117,14 @@ typedef struct {
 
 /* Only lives during one assign_job call. Geometry, temporary activation and
  * hazards cannot change during its read-only candidate scan. Cache costs for
- * nearby-worker comparisons, not full paths or worker eligibility/occupancy.
+ * nearby-worker comparisons, including each worker's fixed release time and
+ * drunkenness during this scan. Not full paths or future eligibility/occupancy.
  * If full, simply search normally; no scheduling decision depends on caching. */
-static bool dispatch_route_cost(const building_clock_simulation_t* simulation, const building_clock_world_t* world, dispatch_route_costs_t* costs, uint8_t from, uint8_t to, uint32_t* duration_ms) {
+static bool dispatch_route_cost(const building_clock_simulation_t* simulation, const building_clock_world_t* world, dispatch_route_costs_t* costs, uint8_t from, uint8_t to, uint8_t worker_id,
+                                uint32_t release_ms, uint32_t* duration_ms) {
     for (uint8_t i = 0; i < costs->count; i++) {
         const dispatch_route_cost_t* entry = &costs->entries[i];
-        if (entry->from == from && entry->to == to) {
+        if (entry->from == from && entry->to == to && entry->worker_id == worker_id) {
             *duration_ms = entry->duration_ms;
             return entry->safe;
         }
@@ -1107,11 +1132,34 @@ static bool dispatch_route_cost(const building_clock_simulation_t* simulation, c
     const building_clock_route_request_t request = {.start_node_id = from, .destination_node_id = to, .allow_temporary_connections = true};
     building_clock_route_t route;
     const bool safe = building_clock_find_route(world, &simulation->navigation, &request, &route) == BUILDING_CLOCK_ROUTE_OK && !route_intersects_active_hazard(simulation, world, &route);
-    *duration_ms = safe ? route_duration_ms(world, &route) : 0U;
+    *duration_ms = safe ? dispatch_travel_ms(world, &route, &simulation->state.workers[worker_id], simulation->state.elapsed_ms + release_ms) : 0U;
     if (costs->count < sizeof(costs->entries) / sizeof(costs->entries[0])) {
-        costs->entries[costs->count++] = (dispatch_route_cost_t){.from = from, .to = to, .safe = safe, .duration_ms = *duration_ms};
+        costs->entries[costs->count++] = (dispatch_route_cost_t){.from = from, .to = to, .safe = safe, .worker_id = worker_id, .duration_ms = *duration_ms};
     }
     return safe;
+}
+
+/* Platform activities move away from their graph anchor. Rejoin a nearby
+ * existing broad node rather than walking back and then retracing the girder.
+ * Assignment still returns along the real platform before using the route. */
+static uint8_t dispatch_anchor_node(const building_clock_simulation_t* simulation, const building_clock_world_t* world, const building_clock_worker_t* worker) {
+    uint8_t best = worker->current_node_id;
+    if (worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_NONE || worker->current_job_id != BUILDING_CLOCK_INVALID_ID || worker->route_purpose != BUILDING_CLOCK_WORKER_ROUTE_NONE)
+        return best;
+    int distance = abs(world->navigation.nodes[best].position.x - worker->position.x);
+    for (uint8_t node = 0U; node < world->navigation.node_count; node++) {
+        const building_clock_point_t point = world->navigation.nodes[node].position;
+        if (building_clock_navigation_node_capacity(world, node) >= BUILDING_CLOCK_MAX_WORKERS && same_platform(world, worker->position, point) && abs(point.x - worker->position.x) < distance) {
+            bool safe = true;
+            for (uint8_t hazard = 0U; hazard < simulation->state.hazard_count; hazard++)
+                safe &= !segment_may_cross_rect(worker->position, point, simulation->state.hazards[hazard].area);
+            if (safe) {
+                best = node;
+                distance = abs(point.x - worker->position.x);
+            }
+        }
+    }
+    return best;
 }
 
 static bool assign_job(building_clock_simulation_t* simulation, const building_clock_world_t* world, uint8_t worker_id) {
@@ -1123,6 +1171,11 @@ static bool assign_job(building_clock_simulation_t* simulation, const building_c
         return false;
     }
     uint8_t best_job_id = BUILDING_CLOCK_INVALID_ID;
+    uint8_t anchors[BUILDING_CLOCK_MAX_WORKERS];
+    for (uint8_t id = 0U; id < simulation->state.worker_count; id++)
+        anchors[id] = dispatch_anchor_node(simulation, world, &simulation->state.workers[id]);
+    const uint8_t anchor = anchors[worker_id];
+    const uint32_t return_ms = dispatch_walk_ms(worker, simulation->state.elapsed_ms, (uint32_t)abs(worker->position.x - world->navigation.nodes[anchor].position.x) * WALK_MS_PER_COST_UNIT);
     uint32_t best_cost = UINT32_MAX;
     building_clock_route_t best_route;
     memset(&best_route, 0, sizeof(best_route));
@@ -1160,7 +1213,7 @@ static bool assign_job(building_clock_simulation_t* simulation, const building_c
          * best_route remains an independent copy if a later target differs. */
         if (destination_node_id != previous_destination) {
             const building_clock_route_request_t request = {
-                .start_node_id = worker->current_node_id,
+                .start_node_id = anchor,
                 .destination_node_id = destination_node_id,
                 .allow_temporary_connections = true,
             };
@@ -1174,7 +1227,7 @@ static bool assign_job(building_clock_simulation_t* simulation, const building_c
         if (route_intersects_active_hazard(simulation, world, &route)) {
             continue;
         }
-        const uint32_t travel_ms = route_duration_ms(world, &route);
+        const uint32_t travel_ms = return_ms + dispatch_travel_ms(world, &route, worker, simulation->state.elapsed_ms + return_ms);
         bool nearer_available = false;
         for (uint8_t other_id = 0U; other_id < simulation->state.worker_count; other_id++) {
             const building_clock_worker_t* other = &simulation->state.workers[other_id];
@@ -1195,7 +1248,11 @@ static bool assign_job(building_clock_simulation_t* simulation, const building_c
                 }
             }
             uint32_t other_duration_ms;
-            if (dispatch_route_cost(simulation, world, &costs, other->current_node_id, destination_node_id, &other_duration_ms)) {
+            const uint8_t other_anchor = anchors[other_id];
+            if (other->rope.phase == BUILDING_CLOCK_ROPE_NONE)
+                release_ms +=
+                    dispatch_walk_ms(other, simulation->state.elapsed_ms + release_ms, (uint32_t)abs(other->position.x - world->navigation.nodes[other_anchor].position.x) * WALK_MS_PER_COST_UNIT);
+            if (dispatch_route_cost(simulation, world, &costs, other_anchor, destination_node_id, other_id, release_ms, &other_duration_ms)) {
                 const uint32_t other_ms = release_ms + other_duration_ms;
                 if (other_ms < travel_ms || (other_ms == travel_ms && other_id < worker_id)) {
                     nearer_available = true;
@@ -1216,6 +1273,13 @@ static bool assign_job(building_clock_simulation_t* simulation, const building_c
 
     if (best_job_id == BUILDING_CLOCK_INVALID_ID) {
         return false;
+    }
+    if (anchor != worker->current_node_id) {
+        const building_clock_reservation_status_t reserved = building_clock_navigation_reserve_node(world, &simulation->navigation, anchor, worker_id);
+        if (reserved != BUILDING_CLOCK_RESERVATION_ACQUIRED && reserved != BUILDING_CLOCK_RESERVATION_ALREADY_HELD)
+            return false;
+        (void)building_clock_navigation_release_node(world, &simulation->navigation, worker->current_node_id, worker_id);
+        worker->current_node_id = anchor;
     }
     (void)choose_crane_delivery(simulation, world, worker_id, best_job_id);
     building_clock_job_t* job = &simulation->state.jobs[best_job_id];
@@ -4419,18 +4483,18 @@ static void prepare_workers_for_quantum(building_clock_simulation_t* simulation,
                 building_clock_upkeep_interrupt(simulation, world, worker_id);
                 continue;
             }
-            bool work_nearby = false;
-            for (uint8_t job = 0U; !work_nearby && job < BUILDING_CLOCK_MAX_JOBS; job++) {
+            bool work_pending = false;
+            for (uint8_t job = 0U; !work_pending && job < BUILDING_CLOCK_MAX_JOBS; job++) {
                 const building_clock_job_t* pending = &simulation->state.jobs[job];
                 const uint8_t node = job_route_destination(pending);
-                work_nearby = node < world->navigation.node_count &&
-                              abs(worker->position.x - world->navigation.nodes[node].position.x) + abs(worker->position.y - world->navigation.nodes[node].position.y) < 96 &&
-                              worker_can_do_job(worker, pending, simulation->state.elapsed_ms);
+                work_pending = node < world->navigation.node_count && worker_can_do_job(worker, pending, simulation->state.elapsed_ms);
             }
-            /* Interrupt only for a job dispatch actually succeeds in assigning.
+            /* Do not limit a willing maintainer to a 96-unit screen radius:
+             * that can exclude the only useful route to a distant pickup.
+             * Interrupt only for a job dispatch actually succeeds in assigning.
              * Capability alone does not establish a safe/available route and
              * used to cause endless start/cancel churn. Reuse normal dispatch. */
-            if (work_nearby && simulation->state.elapsed_ms % 250U == 0U && assign_job(simulation, world, worker_id))
+            if (work_pending && simulation->state.elapsed_ms % 250U == 0U && assign_job(simulation, world, worker_id))
                 building_clock_upkeep_interrupt(simulation, world, worker_id);
             continue;
         }
