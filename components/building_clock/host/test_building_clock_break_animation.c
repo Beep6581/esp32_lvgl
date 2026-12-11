@@ -786,9 +786,14 @@ static void worker_study_body(building_clock_surface_t* renderer, building_clock
 
 #include "building_clock_carry_studies.inc"
 #include "building_clock_climb_studies.inc"
+#include "building_clock_hammer_studies.inc"
 #include "building_clock_passing_studies.inc"
+#include "building_clock_placement_studies.inc"
+#include "building_clock_remaining_studies.inc"
 #include "building_clock_rope_setup_studies.inc"
+#include "building_clock_rope_travel_studies.inc"
 #include "building_clock_sack_studies.inc"
+#include "building_clock_selected_work_tests.inc"
 #include "building_clock_tea_studies.inc"
 #include "building_clock_tool_studies.inc"
 #include "building_clock_wait_studies.inc"
@@ -797,8 +802,46 @@ static void worker_study_body(building_clock_surface_t* renderer, building_clock
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         return 1;
+    if ((argc == 3 || argc == 4) && strcmp(argv[1], "--followup-studies") == 0) {
+        const bool check = argc == 4 && strcmp(argv[3], "CHECK") == 0;
+        const char* only = argc == 4 && !check ? argv[3] : NULL;
+        if (only != NULL && find_followup_study(only) == NULL) {
+            fprintf(stderr, "Follow-up ID must be E1, E2, M7, Q8 or W14\n");
+            SDL_Quit();
+            return 1;
+        }
+        const bool ok = save_remaining_studies(argv[2], only, check, false, true);
+        SDL_Quit();
+        return ok ? 0 : 1;
+    }
+    if ((argc == 3 || argc == 4) && strcmp(argv[1], "--selected-work-studies") == 0) {
+        const bool ok = save_remaining_studies(argv[2], argc == 4 ? argv[3] : NULL, false, true, false);
+        SDL_Quit();
+        return ok ? 0 : 1;
+    }
+    if ((argc == 3 || argc == 4) && strcmp(argv[1], "--remaining-studies") == 0) {
+        const bool check = argc == 4 && strcmp(argv[3], "CHECK") == 0;
+        const bool ok = save_remaining_studies(argv[2], argc == 4 && !check ? argv[3] : NULL, check, false, false);
+        SDL_Quit();
+        return ok ? 0 : 1;
+    }
+    if (argc == 3 && strcmp(argv[1], "--hammer-studies") == 0) {
+        save_hammer_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--placement-studies") == 0) {
+        save_placement_studies(argv[2]);
+        SDL_Quit();
+        return 0;
+    }
     if (argc == 3 && strcmp(argv[1], "--rope-setup-studies") == 0) {
-        save_rope_setup_studies(argv[2]);
+        save_rope_studies(argv[2], false);
+        SDL_Quit();
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--rope-travel-studies") == 0) {
+        save_rope_studies(argv[2], true);
         SDL_Quit();
         return 0;
     }
@@ -863,6 +906,11 @@ int main(int argc, char** argv) {
     test_selected_passing(renderer, canvas);
     test_selected_wait(renderer, canvas);
     test_selected_rope_setup(renderer, canvas);
+    test_selected_rope_travel(renderer, canvas);
+    test_selected_work_gestures(renderer, canvas);
+    test_selected_crane_sway(renderer, canvas);
+    test_selected_crane_release(renderer, canvas);
+    test_selected_mouse_and_sling(renderer, canvas);
     if (argc == 3 && strcmp(argv[1], "--builder-designs") == 0)
         save_builder_design_sheets(argv[2]);
     if (argc == 3 && strcmp(argv[1], "--drinking-studies") == 0)

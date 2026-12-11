@@ -57,6 +57,15 @@ static void check_ownership(void) {
     assert(used == simulation.state.used_load_slot_count);
     for (unsigned id = 0; id < simulation.state.crane_count; id++) {
         const building_clock_crane_t* c = &simulation.state.cranes[id];
+        if (c->load_released_ms != 0U) {
+            assert(c->load_released_ms <= simulation.state.elapsed_ms);
+            assert(c->released_load_position.x >= 0 && c->released_load_position.x < 480);
+            assert(c->released_load_position.y >= 0 && c->released_load_position.y < 480);
+            if (c->load_released_ms == simulation.state.elapsed_ms) {
+                assert(c->released_load_position.x == c->delivery_position.x);
+                assert(c->released_load_position.y == c->delivery_position.y + 9);
+            }
+        }
         if (c->status == BUILDING_CLOCK_CRANE_IDLE || c->status == BUILDING_CLOCK_CRANE_RETURNING) {
             assert(c->suspended_load_id == BUILDING_CLOCK_INVALID_ID && c->operator_job_id == BUILDING_CLOCK_INVALID_ID && c->operator_worker_id == BUILDING_CLOCK_INVALID_ID);
         } else {

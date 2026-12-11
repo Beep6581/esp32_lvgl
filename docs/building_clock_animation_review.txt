@@ -2,8 +2,118 @@ Clock - Builders animation review checklist
 ==========================================
 
 User instruction: work through every animation not already fine-tuned.
+Deliver GIFs only by default. PNG frames are temporary export intermediates;
+delete them after encoding unless the user explicitly requests them.
+Export helper uses a repository-local temporary frame directory and cleans
+it on exit. --keep-png is opt-in. --followup / --selected and an optional ID
+allow the same GIF-only workflow for new sheets and selected previews.
 User said "start"; Q7 sheet reviewed and selected.
-NEXT: W9 - rope descent and ascent.
+NEXT: W11 - hammering/securing masonry (sheet in review; awaiting selection).
+Latest follow-up choices: E1 C, E2 D (narrower sheet), M7 B, Q8 B, W14 A.
+E2 D: tiny top-cut recoil applied to landed cargo, settling over at most
+520 ms without delaying the hoist. Release position/time survive load-slot
+reuse. Removed the dangling right-side tag rope; diagonal slings remain.
+E2 release follow-up (review only): eight rows comparing instant removal
+against top-cut sling recoil, whip, curling and gravity-drop alternatives.
+GIF: build/animation_review/crane_release/E2.gif. Yellow hoist stays intact.
+E2 narrower follow-up: A repeats previous E2 B exactly; B-H reduce outward
+recoil and compare smaller snaps, no upward hop, slower/quick and staggered
+release. Review only: build/animation_review/crane_release_narrow/E2.gif.
+E1 C: top-down 300 ms sling reveal during the real lift, without the sheet's
+extra comparison pause or any added job delay. One semantic attachment
+timestamp keeps the reveal continuous if the crane changes phase midway.
+M7 B: slate fur, peach ears/paws/tail and cream whiskers; eating stays A.
+Q8 B: one dangling foot swings below the platform. Keep H's shoulder rub
+as the other resting pose, per the earlier request; worker identity/rest
+start select a stable pose without consuming random values.
+W14 A: keep the current smooth-writing artwork unchanged.
+Selections 2026-12-11: 70/72 entries reviewed; W11 and Q15 remain unresolved.
+Applied: W12 B, W13 C, Q8 H, Q9 E, Q11 E, Q12 B, Q13 E, Q14 B,
+M1 B, E4 C, M11 D, E6 B, E7 B, E13 C. W14: none of the studies;
+user requested smooth pen movement over paper, now implemented directly.
+Latest choices: M6 F tail counterbalance applied; M7 A eating retained.
+The M6 gesture fits the real 150 ms skid; no longer chase pause was added.
+Q8 H shoulder rubbing remains selected. E1's accepted sway remains unchanged.
+New eight-row follow-up sheets: build/animation_review/ropes_mouse_rest_writing/index.html
+E1: growing diagonal sling ropes from the pallet or hook, staggered or meeting
+in the middle. An isolated 600 ms rigging interval makes the directions easy
+to compare; production C instead uses the first 300 ms of the existing lift.
+M7: only the current mouse's three inks vary, using native RGB565 colors;
+same shape, whiskers and eating as A. B palette is now selected.
+Q8: reference A is H; B rests both hands and swings a dangling foot. Both
+gestures are now available; C-H remain host-only proposals.
+W14: current smooth writing retained (A); seven proposals not installed.
+These extra reviews do not erase the existing accepted baseline choices.
+Host CLI: --followup-studies <existing-output-directory> [E1|M7|Q8|W14|CHECK]
+Q15 is quiet site surveying/note-taking, separate from W14's assigned
+inspection job. No selection yet. W11 was not included in the batch reply.
+A3 retains A in production; an optional waving-arms follow-up is host-only.
+Follow-up: build/animation_review/batch_followup/A3/A3.gif
+Writing preview: build/animation_review/batch_followup/W14.gif
+Selected work preview: build/animation_review/batch_followup/index.html
+Identical-looking studies redone: M6 (braking/pivoting/hops), M7 (held food,
+look-back, bites and paw cleanup), E1 (visible pulley/rig/cargo alternatives).
+New gallery: build/animation_review/distinct_followup/index.html
+Eight rows each, A still current, B-H host-only. Mouse sheets use tighter
+framing, both facings, native pixels and separate 4x views. M7 shows the
+1200 ms meal plus follow-through in a 2400 ms review cycle. Original studies
+preceded the latest selections listed above.
+M6 F and M7 A are now selected. E1: retain A's artwork, add requested custom sway.
+E1 selected preview: build/animation_review/E1_selected/E1.gif
+No sway during lifting. Sideways trolley travel initially leaves the load
+behind, then it catches up. Lowering has three diminishing excursions in the
+travel direction: ahead, behind, ahead, then zero at landing (6/4/2 pixels on
+ordinary trips, scaled down for short moves). Hoist cable/hook and pallet
+sling remain joined. Derived from existing travel/lowering progress, so short
+lowering trips settle faster. Sway adds no retained physics, RNG or construction
+delay; the later rope reveal uses the attachment timestamp described above.
+Aborted/returning cargo does not play the normal delivery sway.
+Work gestures use existing clocks; staging finishes at the actual semantic
+kit-drop position. No extra pauses, inventory, simulation changes or RNG.
+M11's paw freeze fits inside its existing 1000 ms alert, not a longer pause.
+Batch request: all 42 other pending animations now have eight-row sheets.
+Gallery: build/animation_review/remaining_review/index.html
+Individual GIFs use the checklist ID, e.g. remaining_review/W12.gif.
+Row A is current shared artwork; B-H are isolated host-only proposals.
+All new sheets play at normal speed (25 fps). Native and exact 4x views
+are separate. The previously revised hammer has an optional half-speed sheet.
+The original batch sheets are historical; selected artwork is listed above.
+Unselected proposals remain host-only and pending entries stay pending.
+Fixtures retain approved heads, hats, cat/mouse faces and palette. Changes
+are gesture, gait, pose sequence or equipment presentation, not new gameplay.
+The original colon reference was static; selected C now pulses in production.
+Host export: bash components/building_clock/host/export_remaining_studies.sh
+Host drawing check: --remaining-studies <existing-output-directory> CHECK
+This checks all 42 sheets for duplicate rows and unchanged source fixtures.
+Two check runs must produce identical per-row signatures for replay.
+W11 revised sheet: build/animation_review/W11_rebound/hammer_W11_rebound.gif
+Rows: A current; B fast/rebound; C short rebound; D longer swing; E snap strike;
+F high lift; G two strikes; H braced strike. Both hats, ground/rope, 1x/4x.
+User wants A's hammer size and B's lift, then a quick smooth downswing with
+no pre-impact slowdown, an abrupt contact stop and a small spring rebound.
+All proposals retain the reference 6x3 hammer head; 10 ms artwork samples.
+Host-only CLI: --hammer-studies <existing-output-directory>.
+One repeating art cycle, no travel/waiting footage or production changes.
+W10 reviewed: retain A, the existing suspended-placement animation unchanged.
+W10 revised sheet: build/animation_review/W10_action/placement_W10_action_choices.gif
+Rows: A current; B two-hand cradle; C high lift; D turn brick; E spread mortar;
+F palm taps; G brace wall; H butt/slide. Both hats, normal/mirror, 1x/4x.
+Host-only CLI: --placement-studies <existing-output-directory>.
+Original full-section sheet rejected: travel/repositioning obscured the choices,
+and quantum-spaced samples skipped short gesture phases. Revised sheet isolates
+one real action, densely samples its full duration and expands review playback
+to 1.3 seconds. No travel/waiting footage; game action duration is unchanged.
+Wall/platform context is omitted except the real target brick's outline, so
+the terracotta background cannot conceal the hands or carried brick.
+Only host proposals; no production placement or simulation change yet.
+W9 selected G: long pull, bent elbows and a tucked knee during vertical travel.
+Stroke follows rope distance and reverses with motion; no new state, timing,
+movement, randomness or ladder changes. Reference/selected rows now use G.
+W9 sheet: build/animation_review/W9/rope_travel_W9_choices.gif
+Rows: A current; B belay grip; C hand over hand; D sit/brake; E boot ascender;
+F compact climb; G long pull; H reel assist. Both hats, up/down, native and 4x.
+Host-only CLI: --rope-travel-studies <existing-output-directory>.
+Uses real recorded DESCEND/ASCEND excursions, without changing simulation.
 W8 selected E: hand reel during roof alignment and suspended horizontal travel.
 Hands follow position-driven controller motion; suspended legs tuck into the
 harness. Vertical travel, placement, waiting, routes and durations unchanged.
@@ -92,54 +202,52 @@ Do not treat an approved character design as approval of every motion.
 
 Pending
 -------
-[ ] W9  Rope descent and ascent
-[ ] W10 Suspended brick placement
 [ ] W11 Hammering/securing masonry
-[ ] W12 Shovelling and clearing rubble
-[ ] W13 Picking up, staging and transferring materials
-[ ] W14 Inspection with clipboard
-[ ] W15 Completion celebration: raised arms
-[ ] W16 Replacement worker entering the site
-[ ] Q8  Sitting/resting
-[ ] Q9  Watching nearby activity
-[ ] Q10 Stationary facing changes
-[ ] Q11 Sweeping a platform
-[ ] Q12 Tightening a girder joint
-[ ] Q13 Opening toolbox and servicing tools
-[ ] Q14 Two workers reviewing and passing a drawing
 [ ] Q15 Surveying with clipboard/notes
-[ ] A3  Losing footing, flailing and falling under gravity
-[ ] A4  Fatal fall's ballistic red-pixel splash
-[ ] A5  Angry retaliation reaction and approach
-[ ] M1  Worker dropping cheese; cheese falling onto platform
-[ ] M2  Mouse appearing/peeking out
-[ ] M3  Mouse walking and exploring/sniffing
-[ ] M4  Mouse running
-[ ] M5  Mouse climbing up/down ladders
-[ ] M6  Mouse skidding, turning and reacting
-[ ] M7  Mouse eating cheese
-[ ] M8  Flashing transformation into larger mouse
-[ ] M9  Enlarged mouse threatening/chasing cat
-[ ] M10 Cat walking and sniffing/searching
-[ ] M11 Cat noticing mouse and adopting hunting pose
-[ ] M12 Cat running/chasing mouse
-[ ] M13 Cat climbing up/down ladders
-[ ] M14 Cat startled/scared, then fleeing
-[ ] M15 Pursued animal jumping over its pursuer
-[ ] M16 Animals' final running/jumping exit
-[ ] E1  Crane pickup, lifting, horizontal transport and lowering
-[ ] E3  Worker loading/operating crane equipment
-[ ] E4  Optional rope-winch tending during actual vertical movement
-[ ] E5  Trolley pushing, wheel movement and loaded travel
-[ ] E6  Rubble sack hoisting into trolley
-[ ] E7  Trolley unloading into recovery chute
-[ ] E8  Recovery gate opening and sack dropping into hopper
-[ ] E9  Temporary ladder/scaffold growing upward and removal
-[ ] E12 Small dust/debris puffs from placement, landing and clearing
-[ ] E13 Colon pulse/blink
 
 Already fine-tuned / selected (do not repeat unless requested)
 -----------------------------------------------------------
+[x] W12 B low scoop
+[x] W13 C bend/transfer, mapped to existing staging action and real kits
+[x] W14 Custom: smooth pen strokes on paper; no study selected
+[x] W15 A retained
+[x] W16 A retained
+[x] Q8  H rub tired arm, plus follow-up B dangling-foot swing
+[x] Q9  E point and nod
+[x] Q10 A retained
+[x] Q11 E two-handed sweeping
+[x] Q12 B short wrench stroke
+[x] Q13 E sorting tools
+[x] Q14 B point and pass drawing
+[x] A3  A retained; optional new waving-arms proposals await feedback
+[x] A4  A retained
+[x] A5  A retained
+[x] M1  B palm release, real dropped cheese remains authoritative
+[x] M2  A retained
+[x] M3  A retained
+[x] M4  A retained
+[x] M5  A retained
+[x] M6  F tail counterbalance, leaning head and planted forward paw
+[x] M7  A eating retained, follow-up B slate/peach/cream palette selected
+[x] M8  A retained
+[x] M9  A retained
+[x] M10 A retained
+[x] M11 D paw freeze inside existing alert
+[x] M12 A retained
+[x] M13 A retained
+[x] M14 A retained
+[x] M15 A retained
+[x] M16 A retained
+[x] E1  A artwork + inertial lag/three settling excursions; follow-up C rope reveal
+[x] E3  A retained
+[x] E4  C two-handed optional winch tending, vertical movement only
+[x] E5  A retained
+[x] E6  B two-handed sack hoisting
+[x] E7  B tip and release into chute
+[x] E8  A retained
+[x] E9  A retained
+[x] E12 A retained
+[x] E13 C two-step masonry/dark-masonry pulse
 [x] Q7  Tea: B quiet sip, F stir/blow, H too hot; old A removed
 [x] W1  Normal walking: reviewed, retain current animation unchanged
 [x] W2  Ladder climbing: B confirmed; original A revert support removed
@@ -149,6 +257,8 @@ Already fine-tuned / selected (do not repeat unless requested)
 [x] W6  Passing another worker: B tucked elbows selected
 [x] W7  Waiting: D folded arms and boot tapping selected
 [x] W8  Rope alignment and repositioning: E hand reel selected
+[x] W9  Rope descent and ascent: G long pull selected
+[x] W10 Suspended brick placement: reviewed, retain current A unchanged
 [x] Q1  Smoking: cigarette, gestures and drifting smoke
 [x] Q2  Bottle drinking: raised bottle, tilted head and liquid
 [x] Q3  Backward over-the-shoulder bottle throw

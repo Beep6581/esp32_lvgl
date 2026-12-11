@@ -3382,6 +3382,7 @@ static bool choose_crane_delivery(building_clock_simulation_t* simulation, const
         crane->operator_worker_id = worker_id;
         crane->abort_requested = false;
         crane->returning_cargo = false;
+        crane->load_attached_ms = 0U;
         crane->status = BUILDING_CLOCK_CRANE_SLEWING;
         crane->motion_remainder_ms = 0U;
         const uint8_t ids[2] = {crane->suspended_load_id, simulation->state.loads[crane->suspended_load_id].companion_load_id};
@@ -3599,6 +3600,7 @@ static void advance_cranes(building_clock_simulation_t* simulation, const buildi
                     }
                 }
                 worker->carried_load_id = BUILDING_CLOCK_INVALID_ID;
+                crane->load_attached_ms = simulation->state.elapsed_ms;
                 crane->status = BUILDING_CLOCK_CRANE_LIFTING;
             }
             break;
@@ -3624,6 +3626,9 @@ static void advance_cranes(building_clock_simulation_t* simulation, const buildi
                     unpack->status = BUILDING_CLOCK_JOB_PENDING;
                     unpack->required_machinery_kind = BUILDING_CLOCK_MACHINERY_NONE;
                     unpack->required_machinery_id = BUILDING_CLOCK_INVALID_ID;
+                    crane->load_released_ms = simulation->state.elapsed_ms;
+                    crane->released_load_position = (building_clock_point_t){crane->hook_position.x, (int16_t)(crane->hook_position.y + 9)};
+                    crane->released_load_paired = first->companion_load_id < BUILDING_CLOCK_MAX_LOADS;
                     const uint8_t ids[2] = {crane->suspended_load_id, first->companion_load_id};
                     for (uint8_t slot = 0U; slot < 2U; slot++) {
                         if (ids[slot] < BUILDING_CLOCK_MAX_LOADS) {

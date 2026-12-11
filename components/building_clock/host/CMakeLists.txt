@@ -120,6 +120,12 @@ target_compile_options(building_clock_break_animation_tests PRIVATE -Wall -Wextr
 target_link_libraries(building_clock_break_animation_tests PRIVATE PkgConfig::SDL2 PkgConfig::PNG)
 add_test(NAME building_clock_break_animation COMMAND building_clock_break_animation_tests)
 set_tests_properties(building_clock_break_animation PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/remaining_animation_check")
+add_test(NAME building_clock_remaining_animation_studies COMMAND building_clock_break_animation_tests --remaining-studies "${CMAKE_CURRENT_BINARY_DIR}/remaining_animation_check" CHECK)
+set_tests_properties(building_clock_remaining_animation_studies PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/followup_animation_check")
+add_test(NAME building_clock_followup_animation_studies COMMAND building_clock_break_animation_tests --followup-studies "${CMAKE_CURRENT_BINARY_DIR}/followup_animation_check" CHECK)
+set_tests_properties(building_clock_followup_animation_studies PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 add_executable(building_clock_accident_render_tests "test_building_clock_accidents_render.c" ${VIEWER_SOURCES})
 target_include_directories(building_clock_accident_render_tests PRIVATE "${BUILDING_CLOCK_DIR}/include" "../../pixel_font/include")

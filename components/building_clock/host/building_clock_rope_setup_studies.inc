@@ -9,7 +9,7 @@ typedef struct {
     uint8_t actor;
 } rope_setup_clip_t;
 
-static void record_rope_setup_clips(building_clock_world_t* world, rope_setup_clip_t clips[2]) {
+static void record_rope_clips(building_clock_world_t* world, rope_setup_clip_t clips[2], bool vertical) {
     static building_clock_simulation_t simulation;
     static rope_setup_clip_t runs[2];
     static building_clock_scene_snapshot_t scene;
@@ -24,14 +24,16 @@ static void record_rope_setup_clips(building_clock_world_t* world, rope_setup_cl
         assert(building_clock_simulation_step(&simulation, world, 50U).status == BUILDING_CLOCK_SIMULATION_OK);
         assert(building_clock_scene_capture(world, &simulation, &scene) == BUILDING_CLOCK_SCENE_OK);
         for (unsigned kind = 0U; kind < 2U; kind++) {
-            const building_clock_rope_phase_t phase = kind == 0U ? BUILDING_CLOCK_ROPE_ALIGN : BUILDING_CLOCK_ROPE_SHIFT;
+            const building_clock_rope_phase_t phase =
+                vertical ? (kind == 0U ? BUILDING_CLOCK_ROPE_DESCEND : BUILDING_CLOCK_ROPE_ASCEND) : (kind == 0U ? BUILDING_CLOCK_ROPE_ALIGN : BUILDING_CLOCK_ROPE_SHIFT);
+            const building_clock_worker_state_kind_t motion = vertical ? BUILDING_CLOCK_WORKER_CLIMB : BUILDING_CLOCK_WORKER_WALK;
             rope_setup_clip_t* run = &runs[kind];
-            if (run->count != 0U && (scene.state.workers[run->actor].rope.phase != phase || scene.state.workers[run->actor].state != BUILDING_CLOCK_WORKER_WALK))
+            if (run->count != 0U && (scene.state.workers[run->actor].rope.phase != phase || scene.state.workers[run->actor].state != motion))
                 run->count = 0U;
             if (run->count == 0U) {
                 uint8_t actor = BUILDING_CLOCK_INVALID_ID;
                 for (uint8_t id = 0U; id < scene.state.worker_count; id++) {
-                    if (scene.state.workers[id].rope.phase == phase && scene.state.workers[id].state == BUILDING_CLOCK_WORKER_WALK) {
+                    if (scene.state.workers[id].rope.phase == phase && scene.state.workers[id].state == motion) {
                         actor = id;
                         break;
                     }
@@ -52,7 +54,8 @@ static void record_rope_setup_clips(building_clock_world_t* world, rope_setup_cl
     }
     for (unsigned kind = 0U; kind < 2U; kind++) {
         assert(clips[kind].count >= 4U);
-        printf("W8 %s: real worker %u, start=%" PRIu64 " ms, %u samples at 50 ms\n", kind == 0U ? "roof alignment" : "suspended shift", clips[kind].actor, clips[kind].times[0], clips[kind].count);
+        const char* action = vertical ? (kind == 0U ? "descent" : "ascent") : (kind == 0U ? "roof alignment" : "suspended shift");
+        printf("W%u %s: real worker %u, start=%" PRIu64 " ms, %u samples at 50 ms\n", vertical ? 9U : 8U, action, clips[kind].actor, clips[kind].times[0], clips[kind].count);
     }
 }
 
@@ -192,13 +195,17 @@ static void test_selected_rope_setup(building_clock_surface_t* renderer, SDL_Sur
     puts("Rope E: both hats/facings, roof/suspended motion, position-driven reel, read-only replay; waits/vertical travel/placement preserved");
 }
 
-static void save_rope_setup_studies(const char* directory) {
+static void draw_rope_travel_study(building_clock_surface_t* renderer, building_clock_scene_snapshot_t* scene, unsigned variant, unsigned design);
+
+static void save_rope_studies(const char* directory, bool vertical) {
     static building_clock_world_t world;
     static rope_setup_clip_t clips[2];
     static building_clock_scene_snapshot_t scene;
-    record_rope_setup_clips(&world, clips);
-    static const char* labels[8] = {"A CURRENT / REF", "B CLIP CHECK", "C PULL CORD", "D HIGH GRIP", "E HAND REEL", "F GUIDE + BRAKE", "G OVERHAND PULL", "H COMPACT RIG"};
-    static const char* headings[4] = {"HARD HAT ALIGN", "HARD HAT SHIFT", "FLAT CAP ALIGN", "FLAT CAP SHIFT"};
+    record_rope_clips(&world, clips, vertical);
+    static const char* setup_labels[8] = {"A CURRENT / REF", "B CLIP CHECK", "C PULL CORD", "D HIGH GRIP", "E HAND REEL", "F GUIDE + BRAKE", "G OVERHAND PULL", "H COMPACT RIG"};
+    static const char* travel_labels[8] = {"A CURRENT / REF", "B BELAY GRIP", "C HAND OVER HAND", "D SIT + BRAKE", "E BOOT ASCENDER", "F COMPACT CLIMB", "G LONG PULL", "H REEL ASSIST"};
+    static const char* setup_headings[4] = {"HARD HAT ALIGN", "HARD HAT SHIFT", "FLAT CAP ALIGN", "FLAT CAP SHIFT"};
+    static const char* travel_headings[4] = {"HARD HAT DOWN", "HARD HAT UP", "FLAT CAP DOWN", "FLAT CAP UP"};
     SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1184, 1232, 16, SDL_PIXELFORMAT_RGB565);
     SDL_Surface* stage = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
     assert(canvas != NULL && stage != NULL);
@@ -209,13 +216,14 @@ static void save_rope_setup_studies(const char* directory) {
     for (unsigned frame = 0U; frame < length + 6U; frame++) {
         set_color(renderer, COLOR_BACKGROUND);
         (void)building_clock_draw_clear(renderer);
-        draw_text(renderer, 10, 8, 1, COLOR_WORKER, "W8 / ROPE ALIGNMENT + REPOSITIONING / A ACTUAL ART + SEVEN HOST-ONLY HANDLING STUDIES");
+        draw_text(renderer, 10, 8, 1, COLOR_WORKER,
+                  vertical ? "W9 / ROPE DESCENT + ASCENT / A ACTUAL ART + SEVEN HOST-ONLY HANDLING STUDIES" : "W8 / ROPE ALIGNMENT + REPOSITIONING / A ACTUAL ART + SEVEN HOST-ONLY HANDLING STUDIES");
         draw_text(renderer, 10, 24, 1, COLOR_WORKER, "REAL RECORDED MOTION / CAMERA TRACKS WORKER / NATIVE + EXACT 4X / SUSPENDED ROPE CONTINUES ABOVE CROP");
         for (unsigned group = 0U; group < 4U; group++)
-            draw_text(renderer, 150 + (int)group * 240, 46, 1, COLOR_WORKER, headings[group]);
+            draw_text(renderer, 150 + (int)group * 240, 46, 1, COLOR_WORKER, vertical ? travel_headings[group] : setup_headings[group]);
         for (unsigned variant = 0U; variant < 8U; variant++) {
             const int top = 80 + (int)variant * 144;
-            draw_text(renderer, 8, top + 64, 1, COLOR_WORKER, labels[variant]);
+            draw_text(renderer, 8, top + 64, 1, COLOR_WORKER, vertical ? travel_labels[variant] : setup_labels[variant]);
             for (unsigned group = 0U; group < 4U; group++) {
                 const rope_setup_clip_t* clip = &clips[group % 2U];
                 if (frame >= clip->count)
@@ -231,7 +239,10 @@ static void save_rope_setup_studies(const char* directory) {
                 (void)building_clock_draw_clear(actor_renderer);
                 draw_platforms(actor_renderer, &world);
                 const building_clock_scene_snapshot_t before = scene;
-                draw_rope_setup_study(actor_renderer, &scene, variant, group < 2U ? 0U : 3U);
+                if (vertical)
+                    draw_rope_travel_study(actor_renderer, &scene, variant, group < 2U ? 0U : 3U);
+                else
+                    draw_rope_setup_study(actor_renderer, &scene, variant, group < 2U ? 0U : 3U);
                 assert(memcmp(&before, &scene, sizeof(scene)) == 0);
                 SDL_Rect source = {worker->position.x - 18, worker->position.y - 27, 38, 33};
                 for (unsigned size = 0U; size < 2U; size++) {
@@ -242,7 +253,7 @@ static void save_rope_setup_studies(const char* directory) {
             }
         }
         char path[512];
-        const int count = snprintf(path, sizeof(path), "%s/rope_setup_%03u.png", directory, frame);
+        const int count = snprintf(path, sizeof(path), "%s/%s_%03u.png", directory, vertical ? "rope_travel" : "rope_setup", frame);
         assert(count > 0 && (size_t)count < sizeof(path));
         assert(save_png(canvas, path));
     }
@@ -250,5 +261,5 @@ static void save_rope_setup_studies(const char* directory) {
     building_clock_sdl_surface_destroy(renderer);
     SDL_FreeSurface(stage);
     SDL_FreeSurface(canvas);
-    puts("Rope setup studies: eight rows over real ALIGN/SHIFT recordings at 50 ms; presentation-only proposals, no simulation changes");
+    puts("Rope studies: eight rows over real motion recordings at 50 ms; presentation-only proposals, no simulation changes");
 }

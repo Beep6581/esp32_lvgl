@@ -56,6 +56,9 @@ static const building_clock_draw_color_t COLOR_TEXT = {213, 220, 232, 255};
 static const building_clock_draw_color_t COLOR_ROPE = {157, 104, 57, 255};
 static const building_clock_draw_color_t COLOR_SKIN = {226, 169, 116, 255};
 static const building_clock_draw_color_t COLOR_BOOTS = {87, 57, 48, 255};
+static const building_clock_draw_color_t COLOR_MOUSE_FUR = {104, 112, 137, 255};
+static const building_clock_draw_color_t COLOR_MOUSE_PAWS = {247, 185, 157, 255};
+static const building_clock_draw_color_t COLOR_MOUSE_WHISKERS = {242, 229, 198, 255};
 static const building_clock_draw_color_t COLOR_BOTTLE = {42, 146, 76, 255};
 static const building_clock_draw_color_t COLOR_BOTTLE_LABEL = {68, 126, 228, 255};
 static const building_clock_draw_color_t COLOR_DRINK = {236, 55, 65, 255};
@@ -170,6 +173,7 @@ static inline void draw_recovery_sack(building_clock_surface_t* renderer, int x,
 }
 
 static inline void draw_load_bundle(building_clock_surface_t* renderer, building_clock_point_t position, uint8_t count, building_clock_draw_color_t color);
+#include "building_clock_work_art.inc"
 
 static inline void draw_machinery(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene) {
     const building_clock_world_t* world = scene->world;
@@ -197,11 +201,12 @@ static inline void draw_machinery(building_clock_surface_t* renderer, const buil
         }
         fill_rect(renderer, bx - 7, by - 9, 15, 13, COLOR_CRANE);
         fill_rect(renderer, bx - 4, by - 6, 9, 6, COLOR_CRANE_DARK);
-        const building_clock_point_t hook = state->hook_position.x == 0 && state->hook_position.y == 0 ? layout->home_hook_position : state->hook_position;
-        fill_rect(renderer, hook.x - 4, by - 3, 9, 9, COLOR_CRANE_DARK);
-        fill_rect(renderer, hook.x - 3, by + 3, 7, 3, COLOR_CRANE);
-        fill_rect(renderer, hook.x - 3, by - 3, 2, 2, COLOR_STEEL);
-        fill_rect(renderer, hook.x + 2, by - 3, 2, 2, COLOR_STEEL);
+        const building_clock_point_t trolley = state->hook_position.x == 0 && state->hook_position.y == 0 ? layout->home_hook_position : state->hook_position;
+        const building_clock_point_t hook = state->hook_position.x == 0 && state->hook_position.y == 0 ? trolley : crane_draw_hook(state);
+        fill_rect(renderer, trolley.x - 4, by - 3, 9, 9, COLOR_CRANE_DARK);
+        fill_rect(renderer, trolley.x - 3, by + 3, 7, 3, COLOR_CRANE);
+        fill_rect(renderer, trolley.x - 3, by - 3, 2, 2, COLOR_STEEL);
+        fill_rect(renderer, trolley.x + 2, by - 3, 2, 2, COLOR_STEEL);
         fill_rect(renderer, hook.x - 2, hook.y, 5, 4, COLOR_CRANE);
         fill_rect(renderer, bx + direction * 10 - 3, layout->base_position.y - 10, 7, 9, COLOR_CRANE_DARK);
         fill_rect(renderer, bx + direction * 10 - 2, layout->base_position.y - 9, 5, 3, COLOR_STEEL);
@@ -237,6 +242,12 @@ static inline void draw_machinery(building_clock_surface_t* renderer, const buil
             const bool transferring = cart->operator_worker_id < scene->state.worker_count &&
                                       scene->state.workers[cart->operator_worker_id].platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_TRANSFER && cart->transfer_elapsed_ms > 0U;
             const bool unloading = transferring && cart->pickup_bay_id == BUILDING_CLOCK_INVALID_ID && cart->rubble_sacks > 0U;
+            if (unloading) {
+                /* E7 B: the lip tips as the real sack is released. */
+                const int tilt = work_triangle(cart->transfer_elapsed_ms, BUILDING_CLOCK_CART_TRANSFER_MS, 3);
+                set_color(renderer, COLOR_STEEL);
+                (void)building_clock_draw_line(renderer, position.x - 8, position.y - 7, position.x + 7, position.y - 7 - tilt);
+            }
             const uint8_t visible_sacks = (uint8_t)(cart->rubble_sacks - (unloading ? 1U : 0U));
             for (uint8_t sack = 0U; sack < visible_sacks; sack++) {
                 draw_recovery_sack(renderer, position.x - 4 + (int)(sack % 2U) * 8, position.y - 7 - (int)(sack / 2U) * 6);
@@ -444,16 +455,76 @@ static inline void draw_load_bundle(building_clock_surface_t* renderer, building
 #include "building_clock_carry_art.inc"
 #include "building_clock_sack_art.inc"
 
+static inline void draw_crane_sling_strand(building_clock_surface_t* renderer, building_clock_point_t top, building_clock_point_t bottom, unsigned progress, bool from_bottom) {
+    if (progress == 0U)
+        return;
+    const building_clock_point_t start = from_bottom && progress < 1000U ? bottom : top;
+    building_clock_point_t end = from_bottom && progress < 1000U ? top : bottom;
+    if (progress < 1000U) {
+        end.x = (int16_t)(start.x + (end.x - start.x) * (int)progress / 1000);
+        end.y = (int16_t)(start.y + (end.y - start.y) * (int)progress / 1000);
+    }
+    set_color(renderer, COLOR_ROPE);
+    (void)building_clock_draw_line(renderer, start.x, start.y, end.x, end.y);
+}
+
+static inline void draw_suspended_crane_load(building_clock_surface_t* renderer, const building_clock_crane_t* crane, const building_clock_load_t* load, unsigned sling_progress, bool from_bottom) {
+    const bool paired = load->companion_load_id < BUILDING_CLOCK_MAX_LOADS;
+    const int sway = crane_cargo_sway(crane);
+    const building_clock_point_t hook = crane_draw_hook(crane);
+    const int suspension = crane->hook_position.y - crane->travel_y + 18;
+    const int rise = suspension > 0 ? sway * sway / (2 * suspension) : 0;
+    const int x = load->position.x + (paired ? 3 : 0) + sway, y = load->position.y - rise;
+    const int columns = paired ? 3 : 2, count = paired ? 6 : 3;
+    for (int brick = 0; brick < count; brick++) {
+        draw_masonry_brick(renderer, (building_clock_rect_t){(int16_t)(x - columns * 4 + brick % columns * 8), (int16_t)(y - brick / columns * 6), 7U, 5U}, COLOR_MASONRY_LIGHT);
+    }
+    fill_rect(renderer, x - columns * 4 - 1, y + 5, columns * 8 + 1, 2, COLOR_BOOTS);
+    const building_clock_point_t top = {hook.x, (int16_t)(hook.y + 2)};
+    draw_crane_sling_strand(renderer, top, (building_clock_point_t){(int16_t)(x - columns * 4), (int16_t)(y + 5)}, sling_progress, from_bottom);
+    draw_crane_sling_strand(renderer, top, (building_clock_point_t){(int16_t)(x + columns * 4 - 1), (int16_t)(y + 5)}, sling_progress, from_bottom);
+}
+
+static inline void draw_released_crane_slings(building_clock_surface_t* renderer, building_clock_point_t position, bool paired, unsigned age_ms) {
+    /* Selected E2 D: the top is freed first, a small elastic flick precedes
+     * gravity, and the strand settles behind the pallet. No retained physics. */
+    if (age_ms >= 520U)
+        return;
+    const int columns = paired ? 3 : 2, center_x = position.x + (paired ? 3 : 0), bottom_y = position.y + 5;
+    set_color(renderer, COLOR_ROPE);
+    for (int side = -1; side <= 1; side += 2) {
+        const int bottom_x = center_x + (side < 0 ? -columns * 4 : columns * 4 - 1);
+        int last_x = bottom_x, last_y = bottom_y;
+        for (unsigned point = 1U; point <= 16U; point++) {
+            const unsigned q = point * 1000U / 16U;
+            const unsigned arrival = (1000U - q) * 120U / 1000U;
+            const unsigned elapsed = age_ms > arrival ? age_ms - arrival : 0U;
+            if (elapsed >= 400U)
+                break;
+            const unsigned p = elapsed * 1000U / 400U;
+            const int recoil = crane_half_swing(p);
+            const int bend = side * 2 * recoil * (int)q / 1000000;
+            const int x = bottom_x + (position.x - bottom_x) * (int)q * (1000 - (int)p) / 1000000 + bend;
+            const int drop = 12 * (int)p * (int)p / 1000000, lift = 3 * recoil / 1000;
+            const int y = bottom_y - (12 - drop + lift) * (int)q / 1000;
+            (void)building_clock_draw_line(renderer, last_x, last_y, x, y);
+            last_x = x;
+            last_y = y;
+        }
+    }
+}
+
 static inline void draw_loads(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene) {
     /* The hoist works outboard of the girder fronts, not in the workers'
      * walking plane. Keep its taut cable visible across foreground masonry. */
     for (uint8_t id = 0U; id < scene->state.crane_count; id++) {
         const building_clock_crane_t* crane = &scene->state.cranes[id];
+        const building_clock_point_t hook = crane_draw_hook(crane);
         /* One foreground cable path for every phase, including idle/retract.
          * Do not inherit the mast or load's drawing color. */
         set_color(renderer, COLOR_LADDER);
-        (void)building_clock_draw_line(renderer, crane->hook_position.x, crane->travel_y - 4, crane->hook_position.x, crane->hook_position.y);
-        fill_rect(renderer, crane->hook_position.x - 2, crane->hook_position.y, 5, 3, COLOR_CRANE);
+        (void)building_clock_draw_line(renderer, crane->hook_position.x, crane->travel_y - 4, hook.x, hook.y);
+        fill_rect(renderer, hook.x - 2, hook.y, 5, 3, COLOR_CRANE);
     }
     for (uint8_t load_id = 0U; load_id < BUILDING_CLOCK_MAX_LOADS; load_id++) {
         const building_clock_load_t* load = &scene->state.loads[load_id];
@@ -474,19 +545,7 @@ static inline void draw_loads(building_clock_surface_t* renderer, const building
             if (crane->suspended_load_id != load_id) {
                 continue; /* One joined sling, not two overlapping pallets. */
             }
-            const bool paired = load->companion_load_id < BUILDING_CLOCK_MAX_LOADS;
-            const int x = load->position.x + (paired ? 3 : 0), y = load->position.y;
-            const int columns = paired ? 3 : 2, count = paired ? 6 : 3;
-            for (int brick = 0; brick < count; brick++) {
-                draw_masonry_brick(renderer, (building_clock_rect_t){(int16_t)(x - columns * 4 + brick % columns * 8), (int16_t)(y - brick / columns * 6), 7U, 5U}, COLOR_MASONRY_LIGHT);
-            }
-            fill_rect(renderer, x - columns * 4 - 1, y + 5, columns * 8 + 1, 2, COLOR_BOOTS);
-            set_color(renderer, COLOR_ROPE);
-            (void)building_clock_draw_line(renderer, crane->hook_position.x, crane->hook_position.y + 2, x - columns * 4, y + 5);
-            (void)building_clock_draw_line(renderer, crane->hook_position.x, crane->hook_position.y + 2, x + columns * 4 - 1, y + 5);
-            if (crane->status == BUILDING_CLOCK_CRANE_LOWERING_AT_DESTINATION) {
-                (void)building_clock_draw_line(renderer, x + columns * 4 - 1, y + 5, x + columns * 4 - 1, y + 15);
-            }
+            draw_suspended_crane_load(renderer, crane, load, crane_sling_progress(crane, scene->state.elapsed_ms), false);
             continue;
         }
         building_clock_point_t position = load->position;
@@ -504,6 +563,10 @@ static inline void draw_loads(building_clock_surface_t* renderer, const building
         if (load->status == BUILDING_CLOCK_LOAD_CARRIED && load->carrier_worker_id < scene->state.worker_count) {
             const building_clock_worker_t* carrier = &scene->state.workers[load->carrier_worker_id];
             const building_clock_point_t p = scene->worker_presentation_positions[load->carrier_worker_id];
+            if (carrier->balance.duration_ms == 0U && staging_work_pose(scene, load->carrier_worker_id) && carrier->carried_load_id < BUILDING_CLOCK_MAX_LOADS) {
+                draw_load_bundle(renderer, staging_load_position(scene, load->carrier_worker_id, load_id), visible > 4U ? 4U : visible, color);
+                continue;
+            }
             /* A kit is a brick basket, not a huge prefabricated bar obscuring
              * its carrier. During placement one brick is visibly at the hand. */
             const building_clock_job_t* action = carrier->current_job_id < BUILDING_CLOCK_MAX_JOBS ? &scene->state.jobs[carrier->current_job_id] : NULL;
@@ -529,6 +592,9 @@ static inline void draw_loads(building_clock_surface_t* renderer, const building
     }
     for (uint8_t id = 0U; id < scene->state.crane_count; id++) {
         const building_clock_crane_t* crane = &scene->state.cranes[id];
+        if (crane->load_released_ms != 0U && scene->state.elapsed_ms >= crane->load_released_ms && scene->state.elapsed_ms - crane->load_released_ms < 520U) {
+            draw_released_crane_slings(renderer, crane->released_load_position, crane->released_load_paired, (unsigned)(scene->state.elapsed_ms - crane->load_released_ms));
+        }
         if (crane->status != BUILDING_CLOCK_CRANE_LOWERING_AT_DESTINATION || crane->abort_requested) {
             continue;
         }
@@ -549,8 +615,9 @@ static inline void draw_digits(building_clock_surface_t* renderer, const buildin
         }
     }
     const building_clock_rect_t colon = scene->world->colon_envelope;
-    fill_rect(renderer, colon.x + colon.width / 2 - 4, colon.y + colon.height / 3 - 4, 8, 8, COLOR_MASONRY);
-    fill_rect(renderer, colon.x + colon.width / 2 - 4, colon.y + 2 * colon.height / 3 - 4, 8, 8, COLOR_MASONRY);
+    const building_clock_draw_color_t colon_color = scene->state.elapsed_ms % 1000U < 500U ? COLOR_MASONRY : COLOR_MASONRY_DARK;
+    fill_rect(renderer, colon.x + colon.width / 2 - 4, colon.y + colon.height / 3 - 4, 8, 8, colon_color);
+    fill_rect(renderer, colon.x + colon.width / 2 - 4, colon.y + 2 * colon.height / 3 - 4, 8, 8, colon_color);
 }
 
 static inline void draw_falling_and_debris(building_clock_surface_t* renderer, const building_clock_scene_snapshot_t* scene, bool show_trajectories) {
@@ -701,6 +768,16 @@ static inline bool folded_wait_pose(const building_clock_worker_t* worker) {
 static inline bool rope_reel_pose(const building_clock_worker_t* worker) {
     return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && worker->state == BUILDING_CLOCK_WORKER_WALK &&
            (worker->rope.phase == BUILDING_CLOCK_ROPE_ALIGN || worker->rope.phase == BUILDING_CLOCK_ROPE_SHIFT);
+}
+
+static inline bool rope_long_pull_pose(const building_clock_worker_t* worker) {
+    return worker->presence == BUILDING_CLOCK_WORKER_PRESENT && worker->balance.duration_ms == 0U && worker->state == BUILDING_CLOCK_WORKER_CLIMB &&
+           (worker->rope.phase == BUILDING_CLOCK_ROPE_DESCEND || worker->rope.phase == BUILDING_CLOCK_ROPE_ASCEND);
+}
+
+static inline int rope_pull_stroke(const building_clock_worker_t* worker) {
+    static const int8_t pull[8] = {0, 1, 2, 3, 4, 3, 2, 1};
+    return pull[(unsigned)(abs(worker->position.y - worker->rope.anchor.y) / 3) % 8U];
 }
 
 static inline void draw_toolbox(building_clock_surface_t* renderer, int x, int y, bool open) {
@@ -949,7 +1026,7 @@ static inline void draw_bottle_throws(building_clock_surface_t* renderer, const 
 static inline void draw_mouse_whiskers(building_clock_surface_t* renderer, int x, int y, int facing, unsigned style) {
     if (style >= 4U) {
         static const building_clock_draw_color_t colors[] = {{237, 229, 205, 255}, {184, 188, 201, 255}, {129, 117, 156, 255}};
-        set_color(renderer, colors[style == 10U ? 2U : style >= 7U ? style - 7U : style - 4U]);
+        set_color(renderer, style == 10U ? COLOR_MOUSE_WHISKERS : colors[style >= 7U ? style - 7U : style - 4U]);
         if (style >= 7U) {
             (void)building_clock_draw_line(renderer, x + facing * 2, y - 1, x + facing * (style == 10U ? 4 : 3), y - 2);
             return;
@@ -987,10 +1064,9 @@ static inline void draw_mouse_whisker_variant(building_clock_surface_t* renderer
     const unsigned gait = (a->gait_units / 2U) % 4U;
     const bool moving = airborne || a->pose == BUILDING_CLOCK_ANIMAL_WALK || a->pose == BUILDING_CLOCK_ANIMAL_RUN || a->pose == BUILDING_CLOCK_ANIMAL_EXIT_JUMP;
     const bool flashing = story->phase == BUILDING_CLOCK_ANIMALS_TRANSFORM && story->phase_elapsed_ms < 1800U;
-    const building_clock_draw_color_t fur = flashing
-                                                ? (story->phase_elapsed_ms / 100U) % 2U == 0U ? (building_clock_draw_color_t){252, 236, 203, 255} : (building_clock_draw_color_t){226, 131, 173, 255}
-                                                : (building_clock_draw_color_t){163, 146, 151, 255};
-    const building_clock_draw_color_t pink = {225, 149, 151, 255};
+    const building_clock_draw_color_t fur =
+        flashing ? (story->phase_elapsed_ms / 100U) % 2U == 0U ? (building_clock_draw_color_t){252, 236, 203, 255} : (building_clock_draw_color_t){226, 131, 173, 255} : COLOR_MOUSE_FUR;
+    const building_clock_draw_color_t pink = COLOR_MOUSE_PAWS;
     if (a->pose == BUILDING_CLOCK_ANIMAL_PEEK) {
         fill_rect(renderer, x - 3, y - 3, 6, 3, fur);
         fill_rect(renderer, x - 2, y - 5, 2, 2, pink);
@@ -1013,16 +1089,20 @@ static inline void draw_mouse_whisker_variant(building_clock_surface_t* renderer
         return;
     }
     const int bob = moving && gait == 1U ? -1 : 0;
+    const bool skidding = a->pose == BUILDING_CLOCK_ANIMAL_SKID && !airborne;
+    const unsigned skid_ms = a->pose_elapsed_ms < 150U ? a->pose_elapsed_ms : 150U;
+    const int counterbalance = skidding ? work_triangle(skid_ms, 150U, 8 * size) : 0;
+    const int head_x = x - d * counterbalance / 4;
     const int width = 6 + size * 2, height = 3 + size * 2;
     fill_rect(renderer, x - width / 2, y - height - 1 + bob, width, height, fur);
     fill_rect(renderer, x - width / 2 + 1, y - height - 2 + bob, width - 2, 2, fur);
     const int eating = a->pose == BUILDING_CLOCK_ANIMAL_EAT ? (int)(a->pose_elapsed_ms / 120U % 2U) + 2 : 0;
     const int sniff = a->pose == BUILDING_CLOCK_ANIMAL_SNIFF ? (int)(a->pose_elapsed_ms / 160U % 2U) : 0;
-    const int nose_x = x + d * (width / 2 + 2), nose_y = y - height + 1 + bob + eating + sniff;
-    fill_rect(renderer, x + d * (width / 2 - 2) - 1, nose_y - 2, 4, 4, fur);
-    fill_rect(renderer, x + d * 2 - 1, nose_y - 4 - size, 2 + size, 3 + size, fur);
-    fill_rect(renderer, x + d * 2, nose_y - 3 - size, 1 + size, 2, pink);
-    fill_rect(renderer, x - d, nose_y - 3, 2, 2, pink);
+    const int nose_x = head_x + d * (width / 2 + 2), nose_y = y - height + 1 + bob + eating + sniff;
+    fill_rect(renderer, head_x + d * (width / 2 - 2) - 1, nose_y - 2, 4, 4, fur);
+    fill_rect(renderer, head_x + d * 2 - 1, nose_y - 4 - size, 2 + size, 3 + size, fur);
+    fill_rect(renderer, head_x + d * 2, nose_y - 3 - size, 1 + size, 2, pink);
+    fill_rect(renderer, head_x - d, nose_y - 3, 2, 2, pink);
     fill_rect(renderer, nose_x, nose_y, 2, 1, pink);
     fill_rect(renderer, nose_x - d * 2, nose_y - 2, 1, 1, COLOR_BACKGROUND);
     if (story->mouse_enlarged) {
@@ -1035,11 +1115,11 @@ static inline void draw_mouse_whisker_variant(building_clock_surface_t* renderer
         fill_rect(renderer, nose_x - (d < 0 ? 1 : 0), nose_y - 1, 3, 2, pink);
     set_color(renderer, pink);
     const int tail = x - d * (width / 2 + 6 + size);
-    (void)building_clock_draw_line(renderer, x - d * width / 2, y - 2 + bob, tail, y - 1 - (int)(gait % 2U));
-    (void)building_clock_draw_line(renderer, tail, y - 1 - (int)(gait % 2U), tail - d * 2, y - 3);
+    (void)building_clock_draw_line(renderer, x - d * width / 2, y - 2 + bob, tail, y - 1 - (int)(gait % 2U) - counterbalance);
+    (void)building_clock_draw_line(renderer, tail, y - 1 - (int)(gait % 2U) - counterbalance, tail - d * 2, y - 3 - counterbalance);
     const int stride = airborne ? -1 : moving ? (int)gait - 1 : 0;
-    fill_rect(renderer, x - 3 - stride, y - 1, 3, 1, pink);
-    fill_rect(renderer, x + 2 + stride, y - 1, 3, 1, pink);
+    fill_rect(renderer, x - 3 - stride - (d < 0 ? counterbalance / 2 : 0), y - 1, 3, 1, pink);
+    fill_rect(renderer, x + 2 + stride + (d > 0 ? counterbalance / 2 : 0), y - 1, 3, 1, pink);
     if (a->pose == BUILDING_CLOCK_ANIMAL_ROAR) {
         const int paw_y = y - 7 - (int)(a->pose_elapsed_ms / 220U % 2U);
         fill_rect(renderer, x + d * 6, paw_y, 2, 3, pink);
@@ -1081,7 +1161,10 @@ static inline void draw_cat_face_variant(building_clock_surface_t* renderer, con
     const bool frightened = story->phase >= BUILDING_CLOCK_ANIMALS_STARTLED;
     const bool searching = story->phase == BUILDING_CLOCK_ANIMALS_SEARCH;
     const bool moving = airborne || a->pose == BUILDING_CLOCK_ANIMAL_WALK || a->pose == BUILDING_CLOCK_ANIMAL_RUN || a->pose == BUILDING_CLOCK_ANIMAL_EXIT_JUMP;
-    const bool hunting = !frightened && story->phase >= BUILDING_CLOCK_ANIMALS_CHASE_MOUSE;
+    /* M11 D: freeze the raised front paw for the end of the EXISTING alert,
+     * then resume the real chase. Do not extend the animal's pause/route. */
+    const bool paw_freeze = story->phase == BUILDING_CLOCK_ANIMALS_ALERT && story->phase_elapsed_ms >= 600U;
+    const bool hunting = !frightened && (story->phase >= BUILDING_CLOCK_ANIMALS_CHASE_MOUSE || paw_freeze);
     const bool sitting = !moving && !hunting && !frightened && a->pose == BUILDING_CLOCK_ANIMAL_ALERT;
     if (a->pose == BUILDING_CLOCK_ANIMAL_PEEK) {
         fill_rect(renderer, x - 3, y - 4, 7, 4, fur);
@@ -1131,9 +1214,9 @@ static inline void draw_cat_face_variant(building_clock_surface_t* renderer, con
         const int stride = airborne ? -1 : moving ? (int)frame - 1 : 0;
         const int lift = frightened && moving ? (frame < 2U ? 2 : 0) : 0;
         cat_patch(renderer, x, y, d, -6 - stride, -4, 2, 4 - lift, stripes);
-        cat_patch(renderer, x, y, d, 4 + stride, -5, 2, 5 - (frightened ? 2 - lift : 0), fur);
+        cat_patch(renderer, x, y, d, 4 + stride, -5, 2, paw_freeze ? 3 : 5 - (frightened ? 2 - lift : 0), fur);
         cat_patch(renderer, x, y, d, -7 - stride, -1 - lift, 3, 1, cream);
-        cat_patch(renderer, x, y, d, 4 + stride, -1 - (frightened ? 2 - lift : 0), 3, 1, cream);
+        cat_patch(renderer, x, y, d, 4 + stride, paw_freeze ? -3 : -1 - (frightened ? 2 - lift : 0), 3, 1, cream);
     }
     const bool look_back = frightened && (a->pose_elapsed_ms / 200U) % 3U == 0U;
     const int gaze = look_back ? -d : d;
@@ -1645,12 +1728,25 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const bool moving = worker->state == BUILDING_CLOCK_WORKER_WALK || worker->state == BUILDING_CLOCK_WORKER_PUSH ||
                         (worker->reserved_edge_id < scene->world->navigation.edge_count && worker->state != BUILDING_CLOCK_WORKER_WAIT);
     const bool sitting = worker->state == BUILDING_CLOCK_WORKER_REST;
+    const bool dangling = sitting && dangling_rest_pose(scene, worker_id);
     const bool clearing = worker->state == BUILDING_CLOCK_WORKER_CLEAR_DEBRIS;
     const bool carrying = worker->carried_load_id < BUILDING_CLOCK_MAX_LOADS || worker->carried_debris_id < BUILDING_CLOCK_MAX_DEBRIS_PIECES;
+    const bool staging_pose = staging_work_pose(scene, worker_id);
+    const bool watching_pose = worker->state == BUILDING_CLOCK_WORKER_WATCH && !carrying && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE;
+    const bool winching =
+        worker->state == BUILDING_CLOCK_WORKER_OPERATE_MACHINERY && worker->tended_builder_id < scene->state.worker_count && scene->state.workers[worker->tended_builder_id].rope.moved_vertically;
+    const bool upkeep_work = worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE && worker->site_phase == BUILDING_CLOCK_UPKEEP_WORK && worker->state != BUILDING_CLOCK_WORKER_WATCH;
+    const uint64_t gesture_ms = upkeep_work ? worker->site_elapsed_ms : job != NULL ? worker->state_elapsed_ms : scene->state.elapsed_ms + worker_id * 271U;
+    const int work_stroke = work_triangle(gesture_ms, 880U, 5);
+    const bool reviewed_work_arms = clearing || staging_pose || sitting || watching_pose || winching || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_TRANSFER ||
+                                    (worker->state == BUILDING_CLOCK_WORKER_INSPECT && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE) ||
+                                    (upkeep_work && worker->site_activity != BUILDING_CLOCK_UPKEEP_TEA && worker->site_activity != BUILDING_CLOCK_UPKEEP_SURVEY);
     const bool basket_carry = two_handed_carry(scene, worker_id);
     const bool sack_sling = slung_debris(scene, worker_id);
     const bool toolbox_grip = toolbox_handle_carry(worker);
     const bool rope_reel = rope_reel_pose(worker);
+    const bool rope_pull = rope_long_pull_pose(worker);
+    const int pull_stroke = rope_pull ? rope_pull_stroke(worker) : 0;
     const bool waiting_pose = folded_wait_pose(worker);
     const unsigned wait_ms = worker->state_elapsed_ms % 4800U;
     const bool arms_folded = waiting_pose && wait_ms >= 1000U && wait_ms < 3400U;
@@ -1664,13 +1760,14 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const int sway_x = drunken_walk ? sway[wobble_frame] * (study == 2U || study == 5U ? 2 : 1) : 0;
     x += sway_x;
     const bool crane_loading = job != NULL && job->kind == BUILDING_CLOCK_JOB_OPERATE_CRANE && carrying;
-    const int crouch = sitting ? 5
-                       : (clearing || crane_loading || (worker->site_activity == BUILDING_CLOCK_UPKEEP_TIGHTEN && worker->site_phase == BUILDING_CLOCK_UPKEEP_WORK) ||
-                          (job != NULL && job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL && worker->state == BUILDING_CLOCK_WORKER_FINISH_JOB)) &&
-                               frame < 4U
-                           ? 3
-                           : 0;
-    const int head_y = y - 16 + crouch + (drunken_walk && (study == 3U || study == 6U) && wobble_frame < 3U ? 1 : 0);
+    const unsigned staging_progress = staging_pose ? work_action_progress(worker, job) : 0U;
+    const int crouch = sitting                                                                 ? 4
+                       : staging_pose                                                          ? (int)(staging_progress < 500U ? staging_progress : 1000U - staging_progress) * 3 / 500
+                       : clearing                                                              ? (work_stroke < 3 ? 2 : 0)
+                       : upkeep_work && worker->site_activity == BUILDING_CLOCK_UPKEEP_TIGHTEN ? 2
+                       : crane_loading && frame < 4U                                           ? 3
+                                                                                               : 0;
+    const int head_y = y - 16 + crouch + (watching_pose && work_stroke >= 4 ? 1 : 0) + (drunken_walk && (study == 3U || study == 6U) && wobble_frame < 3U ? 1 : 0);
     const building_clock_draw_color_t uniform = design == 0U ? uniforms[worker_id % 3U] : coats[design - 1U];
     const building_clock_draw_color_t helmet = design == 0U ? worker_id == 0U ? COLOR_WORKER : COLOR_LADDER : hats[design - 1U];
     const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : skins[design - 1U];
@@ -1770,7 +1867,15 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const int leg = moving && !climbing ? stride[frame] : 1;
     const int foot_y = climbing ? (frame < 4U ? -3 : 0) : 0;
     const int feet_x = x - sway_x;
-    if (rope_reel && worker->position.y > worker->rope.anchor.y) {
+    if (rope_pull) {
+        /* W9 G: one tucked knee follows the long arm pull along the rope. */
+        draw_limb(renderer, x - direction, y - 5, x - direction * 5, y - 5, uniform);
+        draw_limb(renderer, x - direction * 5, y - 5, x - direction * 4, y - 2, uniform);
+        fill_rect(renderer, x - direction * 4 - 1, y - 2, 4, 2, COLOR_BOOTS);
+        draw_limb(renderer, x + direction, y - 5, x + direction * 6, y - 7 + pull_stroke / 2, uniform);
+        draw_limb(renderer, x + direction * 6, y - 7 + pull_stroke / 2, x + direction * 4, y - 4 + pull_stroke / 2, uniform);
+        fill_rect(renderer, x + direction * 4 - 1, y - 4 + pull_stroke / 2, 4, 2, COLOR_BOOTS);
+    } else if (rope_reel && worker->position.y > worker->rope.anchor.y) {
         /* Suspended horizontal travel: sit in the harness, not a walk in air. */
         draw_limb(renderer, x - 1, y - 5, x - direction * 5, y - 4, uniform);
         draw_limb(renderer, x - direction * 5, y - 4, x - direction * 4, y - 1, uniform);
@@ -1778,6 +1883,17 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         draw_limb(renderer, x + 1, y - 5, x + direction * 5, y - 3, uniform);
         draw_limb(renderer, x + direction * 5, y - 3, x + direction * 4, y, uniform);
         fill_rect(renderer, x + direction * 4 - 1, y, 4, 2, COLOR_BOOTS);
+    } else if (dangling) {
+        /* Q8 B: seated on the platform front, one boot swings below it. */
+        const int lift = work_triangle(worker->state_elapsed_ms, 1600U, 3);
+        fill_rect(renderer, x - 4, y - 1, 9, 3, uniform);
+        for (int side = -1; side <= 1; side += 2) {
+            const int knee_x = x + direction * side * 3, knee_y = y + 4;
+            const int ankle_x = knee_x + direction, ankle_y = y + 9 - (side > 0 ? lift : 0);
+            draw_limb(renderer, x + side, y, knee_x, knee_y, uniform);
+            draw_limb(renderer, knee_x, knee_y, ankle_x, ankle_y, uniform);
+            fill_rect(renderer, ankle_x - 1, ankle_y, 4, 2, COLOR_BOOTS);
+        }
     } else if (waiting_pose) {
         const int lift = arms_folded && wait_ms / 240U % 2U == 0U ? -1 : 0;
         draw_limb(renderer, x - direction, y - 5, x - direction * 3, y, uniform);
@@ -1798,25 +1914,25 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         right_y = y - (frame < 4U ? 7 : 14);
     } else if (worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE && worker->site_phase == BUILDING_CLOCK_UPKEEP_WORK && worker->state != BUILDING_CLOCK_WORKER_WATCH) {
         if (worker->site_activity == BUILDING_CLOCK_UPKEEP_SWEEP) {
-            const int brush_x = x + direction * (frame < 4U ? 7 : 12);
-            left_x = x + direction * 3;
-            left_y = y - 10;
-            right_x = x + direction * 6;
+            const int brush_x = x + direction * (8 + work_stroke);
+            right_x = x + direction * (5 + work_stroke);
             right_y = y - 6;
-            draw_limb(renderer, left_x, left_y - 2, brush_x, y - 1, COLOR_ROPE);
+            left_x = right_x - direction * 2;
+            left_y = y - 9;
+            draw_limb(renderer, x + direction * 3, y - 11, brush_x, y, COLOR_ROPE);
             fill_rect(renderer, brush_x - 4, y - 1, 8, 2, COLOR_BOOTS);
-            if (frame >= 4U) {
+            if (work_stroke >= 3) {
                 fill_rect(renderer, brush_x + direction * 5, y - 2, 2, 1, COLOR_ROPE);
                 fill_rect(renderer, brush_x + direction * 8, y - 3, 1, 1, COLOR_BOOTS);
             }
         } else if (worker->site_activity == BUILDING_CLOCK_UPKEEP_TIGHTEN) {
             /* Kneel to a real beam joint; no hammering imaginary head-height air. */
-            right_x = x + direction * (frame < 4U ? 6 : 9);
+            right_x = x + direction * (6 + work_stroke / 2);
             right_y = y - 1;
-            left_x = x + direction * 4;
-            left_y = y - 3;
-            draw_limb(renderer, right_x, right_y, right_x + direction * 3, right_y + 3, COLOR_STEEL);
-            fill_rect(renderer, right_x + direction * 3 - 1, y + 2, 3, 2, COLOR_WORKER);
+            left_x = x + direction * 3;
+            left_y = y - 5;
+            draw_limb(renderer, right_x, right_y, right_x + direction * 3, y + 3 - work_stroke, COLOR_STEEL);
+            fill_rect(renderer, x + direction * 9, y + 2, 2, 2, COLOR_WORKER);
         } else if (worker->site_activity == BUILDING_CLOCK_UPKEEP_PLAN) {
             const uint8_t partner_id = worker->site_partner_id;
             if (partner_id < scene->state.worker_count && scene->state.workers[partner_id].site_phase == BUILDING_CLOCK_UPKEEP_WORK) {
@@ -1824,12 +1940,13 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
                 /* A shared folded drawing is passed hand to hand, never thrown.
                  * Only one copy is drawn; both workers reach towards it. */
                 const uint16_t together_ms = worker->site_elapsed_ms < partner->site_elapsed_ms ? worker->site_elapsed_ms : partner->site_elapsed_ms;
-                left_x = x + direction * 7;
-                right_x = x + direction * (frame < 4U ? 10 : 8);
-                left_y = right_y = y - 8;
+                left_x = x + direction * 4;
+                left_y = y - 6;
+                right_x = x + direction * 9;
+                right_y = y - 9;
                 if (worker_id < partner_id) {
                     int handoff = together_ms < 1500U ? 0 : together_ms > 2500U ? 1000 : (int)together_ms - 1500;
-                    const int paper_x = (x + partner->position.x) / 2 + direction * (-4 + handoff * 8 / 1000);
+                    const int paper_x = (x + partner->position.x) / 2 + direction * (-2 + handoff * 6 / 1000);
                     fill_rect(renderer, paper_x - 4, y - 10, 9, 6, COLOR_WORKER);
                     fill_rect(renderer, paper_x - 2, y - 9, 1, 4, COLOR_STEEL);
                     fill_rect(renderer, paper_x, y - 8, 3, 1, COLOR_STEEL_DARK);
@@ -1849,11 +1966,12 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
             fill_rect(renderer, left_x - 1, left_y - 1, 3, 5, COLOR_WORKER);
             fill_rect(renderer, right_x, right_y - 1, 2, 1, COLOR_WORKER);
         } else {
-            left_x = x + direction * 5;
-            right_x = x + direction * (frame < 4U ? 8 : 5);
+            left_x = x + direction * 4;
+            right_x = x + direction * (5 + (int)(gesture_ms / 400U % 3U));
             left_y = right_y = y - 5;
-            draw_toolbox(renderer, x + direction * 8, y - 1, true);
-            fill_rect(renderer, right_x, right_y - 3, 1, 4, COLOR_STEEL);
+            right_y -= work_stroke;
+            draw_toolbox(renderer, x + direction * 10, y, worker->site_elapsed_ms > 300U && worker->site_elapsed_ms < 2800U);
+            draw_limb(renderer, right_x, right_y, right_x, right_y - 4, COLOR_STEEL);
         }
     } else if (worker->state == BUILDING_CLOCK_WORKER_HAMMER) {
         const int target_x = worker->rope.phase == BUILDING_CLOCK_ROPE_WORK ? worker->rope.work_position.x : x + direction * 8;
@@ -1898,29 +2016,30 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
             fill_rect(renderer, x + direction * 7 - 2, y - 9, 3, 2, COLOR_STEEL);
             fill_rect(renderer, right_x, right_y - 1, 1, 4, COLOR_WORKER);
         }
-    } else if (worker->state == BUILDING_CLOCK_WORKER_OPERATE_MACHINERY && worker->tended_builder_id < scene->state.worker_count &&
-               scene->state.workers[worker->tended_builder_id].rope.moved_vertically) {
+    } else if (winching) {
         fill_rect(renderer, x + 3, y - 7, 9, 6, COLOR_BOOTS);
         fill_rect(renderer, x + 4, y - 6, 7, 2, COLOR_ROPE);
         draw_limb(renderer, x + 7, y - 4, x + 7 + (frame < 4U ? 3 : -3), y - 4 + (frame % 4U < 2U ? -3 : 3), COLOR_LADDER);
         right_x = x + 7 + (frame < 4U ? 3 : -3);
         right_y = y - 4 + (frame % 4U < 2U ? -3 : 3);
+        left_x = right_x - 2;
+        left_y = y - 7;
     } else if (clearing) {
-        right_x = x + direction * (frame < 4U ? 4 : 8);
-        right_y = y - 5;
-        draw_limb(renderer, right_x, right_y, x + direction * 12, y, COLOR_BOOTS);
-        fill_rect(renderer, x + direction * 10, y - 1, 6, 3, COLOR_STEEL);
-        if (frame >= 4U) {
-            fill_rect(renderer, x + direction * 10, y - (int)(frame - 3U), 3, 2, COLOR_MASONRY);
-            fill_rect(renderer, x + direction * 13, y - 2, 2, 1, COLOR_MASONRY_DARK);
-        }
+        /* W12 B: a low scoop rather than a two-frame full-height shovel. */
+        right_x = x + direction * (5 + work_stroke);
+        right_y = y - 3 - work_stroke / 2;
+        left_x = x + direction * 3;
+        left_y = y - 9;
+        draw_limb(renderer, left_x, y - 11, right_x + direction * 5, right_y + 5, COLOR_ROPE);
+        fill_rect(renderer, right_x + direction * 5 - 3, right_y + 4, 6, 3, COLOR_STEEL);
+        if (work_stroke >= 4)
+            fill_rect(renderer, right_x + direction * 5, right_y + 3, 2, 2, COLOR_MASONRY_LIGHT);
     } else if (worker->state == BUILDING_CLOCK_WORKER_INSPECT) {
         left_x = x + direction * 5;
         left_y = y - 8;
-        right_x = x + direction * (frame < 4U ? 8 : 5);
-        right_y = y - (frame < 4U ? 10 : 7);
-        fill_rect(renderer, left_x - 2, left_y - 2, 5, 7, COLOR_BOOTS);
-        fill_rect(renderer, left_x - 1, left_y - 1, 3, 4, COLOR_WORKER);
+        const building_clock_point_t hand = draw_inspection_clipboard(renderer, x, y, direction, worker->state_elapsed_ms);
+        right_x = hand.x;
+        right_y = hand.y;
     } else if (worker->state == BUILDING_CLOCK_WORKER_CELEBRATE) {
         left_x = x - 6;
         right_x = x + 6;
@@ -1930,9 +2049,22 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         right_x = x + direction * break_gesture.hand_x;
         right_y = y + break_gesture.hand_y;
     } else if (sitting) {
-        fill_rect(renderer, x - 5, y - 3, 11, 3, COLOR_BOOTS);
-        right_x = x + 4;
-        right_y = y - 2;
+        if (dangling) {
+            left_x = x - direction * 5;
+            right_x = x + direction * 5;
+            left_y = right_y = y + 1;
+        } else {
+            fill_rect(renderer, x - 5, y - 3, 11, 3, COLOR_BOOTS);
+            left_x = x - direction * 4;
+            left_y = y - 2;
+            right_x = x - direction * 3;
+            right_y = y - 6 + work_stroke / 2;
+        }
+    } else if (watching_pose) {
+        left_x = x - direction * 4;
+        left_y = y - 6;
+        right_x = x + direction * 7;
+        right_y = y - 10 - work_stroke;
     } else if (worker->state == BUILDING_CLOCK_WORKER_WAIT || worker->state == BUILDING_CLOCK_WORKER_WATCH || worker->state == BUILDING_CLOCK_WORKER_AVOID_DANGER) {
         right_x = x + direction * 5;
         right_y = frame < 4U ? head_y + 2 : y - 6;
@@ -1948,7 +2080,19 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         right_x = x + direction * 7;
         right_y = toolbox_grip ? y - 7 : y - 5 + (moving ? (int)(frame % 2U) : 0);
         draw_toolbox(renderer, right_x, toolbox_grip ? y : right_y + 4, worker->site_activity == BUILDING_CLOCK_UPKEEP_CHECK_TOOLS && !moving);
-    } else if (carrying || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_TRANSFER || (job != NULL && job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL)) {
+    } else if (staging_pose) {
+        const uint8_t load_id = job->subject.object_id;
+        const building_clock_point_t hand = scene->state.loads[load_id].status == BUILDING_CLOCK_LOAD_CARRIED ? staging_load_position(scene, worker_id, load_id) : scene->state.loads[load_id].position;
+        right_x = hand.x + direction * 3;
+        right_y = hand.y + 2;
+        left_x = hand.x - direction * 3;
+        left_y = hand.y + 2;
+    } else if (worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_TRANSFER) {
+        right_x = x + direction * (6 + work_stroke / 2);
+        right_y = y - 10 + work_stroke;
+        left_x = x + direction * 6;
+        left_y = y - 6;
+    } else if (carrying || (job != NULL && job->kind == BUILDING_CLOCK_JOB_STAGE_MATERIAL)) {
         right_x = x + direction * 6;
         right_y = y - 6 + (int)(frame % 3U);
         left_x = x - direction * 4;
@@ -1971,14 +2115,25 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     if (scene->state.animals.phase == BUILDING_CLOCK_ANIMALS_DROP && worker_id == scene->state.animals.dropper_worker_id && scene->state.animals.phase_elapsed_ms < 450U &&
         abs(x - scene->state.animals.drop_origin.x) < 12) {
         const int drop_direction = scene->state.animals.drop_origin.x < worker->position.x ? -1 : 1;
-        right_x = x + drop_direction * 6;
-        right_y = y - 5;
+        right_x = x + drop_direction * 7;
+        right_y = y - 8 + (int)scene->state.animals.phase_elapsed_ms / 200;
     }
     if (sack_sling) {
         draw_limb(renderer, x - direction * 5, y - 7, x + direction * 3, y - 10, COLOR_ROPE);
         draw_limb(renderer, x + direction * 3, y - 10, x - direction * 3, y - 4, COLOR_ROPE);
     }
-    if (rope_reel) {
+    if (rope_pull) {
+        const int hand_y = y - 19 + pull_stroke * 2;
+        const int elbow_y = y + (-28 + pull_stroke * 2) / 2;
+        draw_limb(renderer, x, y - 5, x, hand_y, COLOR_ROPE);
+        fill_rect(renderer, x - 1, y - 8, 3, 5, COLOR_STEEL);
+        draw_limb(renderer, x - direction * 2, y - 9, x - direction * 4, y - 8, uniform);
+        draw_limb(renderer, x - direction * 4, y - 8, x - direction, y - 11, sleeve);
+        fill_rect(renderer, x - direction, y - 11, 2, 2, skin);
+        draw_limb(renderer, x + direction * 2, y - 9, x + direction * 5, elbow_y, uniform);
+        draw_limb(renderer, x + direction * 5, elbow_y, x, hand_y, sleeve);
+        fill_rect(renderer, x, hand_y, 2, 2, skin);
+    } else if (rope_reel) {
         /* W8 E: brace the controller with one hand and turn it with the other.
          * The position-driven beat stops when the builder stops travelling. */
         static const int8_t reel_x[4] = {5, 6, 5, 4};
@@ -2014,6 +2169,9 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         draw_limb(renderer, x + direction * 2, y - 9, x + direction * 3, y - 8, uniform);
         draw_limb(renderer, x + direction * 3, y - 8, x + direction * 2, y - 7, sleeve);
         fill_rect(renderer, x + direction * 2, y - 7, 2, 2, skin);
+    } else if (reviewed_work_arms && !tea_break) {
+        draw_work_arm(renderer, x, y + crouch, direction, -2, left_x, left_y, uniform, sleeve, skin);
+        draw_work_arm(renderer, x, y + crouch, direction, 2, right_x, right_y, uniform, sleeve, skin);
     } else if (toolbox_grip) {
         const int back_x = -5 + (int)(frame % 3U);
         draw_limb(renderer, x - direction * 2, y - 9, x - direction * 4, y - 6, uniform);
@@ -2046,7 +2204,7 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     }
     if (bottle_break || smoking)
         draw_break_props(renderer, worker, x, y, direction, break_gesture, study);
-    if (carrying && !climbing && !basket_carry && !sack_sling) {
+    if (carrying && !climbing && !basket_carry && !sack_sling && !staging_pose) {
         fill_rect(renderer, x - 5, y - 5, 11, 2, COLOR_ROPE);
         fill_rect(renderer, x - 5, y - 9, 1, 4, COLOR_ROPE);
         fill_rect(renderer, x + 5, y - 9, 1, 4, COLOR_ROPE);

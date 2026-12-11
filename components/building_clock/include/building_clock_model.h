@@ -851,6 +851,11 @@ typedef struct {
     uint8_t delivery_job_id;
     bool abort_requested;
     bool returning_cargo;
+    uint64_t load_attached_ms; /* Absolute simulation time; continuous across lift/carry/lower. */
+    /* Last delivery survives load-slot reuse; slings settle at this position. */
+    uint64_t load_released_ms;
+    building_clock_point_t released_load_position;
+    bool released_load_paired;
 } building_clock_crane_t;
 
 typedef enum {
