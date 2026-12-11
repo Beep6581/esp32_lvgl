@@ -1733,14 +1733,30 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
     const bool carrying = worker->carried_load_id < BUILDING_CLOCK_MAX_LOADS || worker->carried_debris_id < BUILDING_CLOCK_MAX_DEBRIS_PIECES;
     const bool staging_pose = staging_work_pose(scene, worker_id);
     const bool watching_pose = worker->state == BUILDING_CLOCK_WORKER_WATCH && !carrying && worker->rope.phase == BUILDING_CLOCK_ROPE_NONE;
+    const uint8_t observed =
+        watching_pose && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE && worker->current_job_id == BUILDING_CLOCK_INVALID_ID && worker->route_purpose == BUILDING_CLOCK_WORKER_ROUTE_NONE
+            ? worker->observed_digit_id
+            : BUILDING_CLOCK_INVALID_ID;
+    const bool binoculars = observed < BUILDING_CLOCK_DIGIT_COUNT && scene->state.digits[observed].lifecycle != BUILDING_CLOCK_DIGIT_STABLE &&
+                            scene->state.digits[observed].lifecycle != BUILDING_CLOCK_DIGIT_COMPLETE &&
+                            ((building_clock_rect_center(scene->world->digit_work_areas[observed].envelope).x < worker->position.x) == (direction < 0));
+    binocular_gesture_t optics = {0};
+    if (binoculars) {
+        const building_clock_rect_t envelope = scene->world->digit_work_areas[observed].envelope;
+        const building_clock_point_t focus = {(int16_t)(direction > 0 ? envelope.x + 7 : envelope.x + envelope.width - 7), (int16_t)(envelope.y + 8)};
+        optics = binocular_gesture(x, y, direction, focus, worker->state_elapsed_ms);
+    }
     const bool winching =
         worker->state == BUILDING_CLOCK_WORKER_OPERATE_MACHINERY && worker->tended_builder_id < scene->state.worker_count && scene->state.workers[worker->tended_builder_id].rope.moved_vertically;
     const bool upkeep_work = worker->site_activity != BUILDING_CLOCK_UPKEEP_NONE && worker->site_phase == BUILDING_CLOCK_UPKEEP_WORK && worker->state != BUILDING_CLOCK_WORKER_WATCH;
     const uint64_t gesture_ms = upkeep_work ? worker->site_elapsed_ms : job != NULL ? worker->state_elapsed_ms : scene->state.elapsed_ms + worker_id * 271U;
     const int work_stroke = work_triangle(gesture_ms, 880U, 5);
-    const bool reviewed_work_arms = clearing || staging_pose || sitting || watching_pose || winching || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_TRANSFER ||
-                                    (worker->state == BUILDING_CLOCK_WORKER_INSPECT && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE) ||
-                                    (upkeep_work && worker->site_activity != BUILDING_CLOCK_UPKEEP_TEA && worker->site_activity != BUILDING_CLOCK_UPKEEP_SURVEY);
+    const bool reviewed_work_arms =
+        clearing || staging_pose || sitting || watching_pose || winching ||
+        (worker->state == BUILDING_CLOCK_WORKER_HAMMER && !(job != NULL && job->kind == BUILDING_CLOCK_JOB_PLACE_SECTION && worker->rope.phase == BUILDING_CLOCK_ROPE_WORK)) ||
+        worker->site_activity == BUILDING_CLOCK_UPKEEP_SURVEY || worker->platform_activity_phase == BUILDING_CLOCK_PLATFORM_CART_TRANSFER ||
+        (worker->state == BUILDING_CLOCK_WORKER_INSPECT && worker->site_activity == BUILDING_CLOCK_UPKEEP_NONE) ||
+        (upkeep_work && worker->site_activity != BUILDING_CLOCK_UPKEEP_TEA && worker->site_activity != BUILDING_CLOCK_UPKEEP_SURVEY);
     const bool basket_carry = two_handed_carry(scene, worker_id);
     const bool sack_sling = slung_debris(scene, worker_id);
     const bool toolbox_grip = toolbox_handle_carry(worker);
@@ -1767,7 +1783,7 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
                        : upkeep_work && worker->site_activity == BUILDING_CLOCK_UPKEEP_TIGHTEN ? 2
                        : crane_loading && frame < 4U                                           ? 3
                                                                                                : 0;
-    const int head_y = y - 16 + crouch + (watching_pose && work_stroke >= 4 ? 1 : 0) + (drunken_walk && (study == 3U || study == 6U) && wobble_frame < 3U ? 1 : 0);
+    const int head_y = y - 16 + crouch + (watching_pose && !binoculars && work_stroke >= 4 ? 1 : 0) + (drunken_walk && (study == 3U || study == 6U) && wobble_frame < 3U ? 1 : 0);
     const building_clock_draw_color_t uniform = design == 0U ? uniforms[worker_id % 3U] : coats[design - 1U];
     const building_clock_draw_color_t helmet = design == 0U ? worker_id == 0U ? COLOR_WORKER : COLOR_LADDER : hats[design - 1U];
     const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : skins[design - 1U];
@@ -1958,13 +1974,13 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
              * break. No action duration or simulation state is changed. */
             draw_tea_gesture(renderer, x, y, direction, (uint32_t)worker->site_elapsed_ms * 3U / 2U, tea_variant(scene, worker_id), uniform, sleeve, skin);
         } else if (worker->site_activity == BUILDING_CLOCK_UPKEEP_SURVEY) {
-            left_x = x + direction * 5;
-            left_y = y - 8;
-            right_x = x + direction * (frame < 4U ? 7 : 10);
-            right_y = y - (frame < 4U ? 8 : 2);
-            fill_rect(renderer, left_x - 2, left_y - 2, 5, 7, COLOR_BOOTS);
-            fill_rect(renderer, left_x - 1, left_y - 1, 3, 5, COLOR_WORKER);
-            fill_rect(renderer, right_x, right_y - 1, 2, 1, COLOR_WORKER);
+            const uint32_t ms = worker->site_elapsed_ms;
+            const bool steady = ms >= 1600U && ms < 3000U;
+            right_x = x + direction * 7;
+            right_y = y - 16;
+            left_x = x + direction * (steady ? 7 : 4);
+            left_y = y - (steady ? 5 : 7);
+            draw_plumb_line(renderer, x, y, direction, ms);
         } else {
             left_x = x + direction * 4;
             right_x = x + direction * (5 + (int)(gesture_ms / 400U % 3U));
@@ -1995,13 +2011,14 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
             draw_masonry_brick(renderer, (building_clock_rect_t){(int16_t)(right_x - 3), (int16_t)(right_y - 2), 6U, 4U}, COLOR_MASONRY_LIGHT);
             fill_rect(renderer, left_x - 2, left_y, 6, 1, COLOR_STEEL);
         } else {
-            right_x = frame < 4U ? x + direction * 5 : target_x;
-            right_y = frame < 4U ? y - 17 : target_y;
+            const hammer_gesture_t hammer = hammer_gesture(x, y, direction, target_x, target_y, worker->state_elapsed_ms);
+            right_x = hammer.hand_x;
+            right_y = hammer.hand_y;
             left_x = target_x;
             left_y = target_y + 2;
-            draw_limb(renderer, right_x, right_y, right_x + direction * 2, right_y - 4, COLOR_BOOTS);
-            fill_rect(renderer, right_x + direction * 2 - 2, right_y - 6, 6, 3, COLOR_STEEL);
-            if (frame == 4U) {
+            draw_limb(renderer, right_x, right_y, right_x + hammer.handle_x, right_y - 4, COLOR_BOOTS);
+            fill_rect(renderer, right_x + hammer.handle_x - 2, right_y - 6, 6, 3, COLOR_STEEL);
+            if (hammer.impact) {
                 fill_rect(renderer, target_x + direction * 3, target_y - 3, 2, 2, COLOR_WORKER_ACTION);
                 fill_rect(renderer, target_x + direction * 5, target_y, 1, 1, COLOR_WORKER_ACTION);
             }
@@ -2060,6 +2077,11 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
             right_x = x - direction * 3;
             right_y = y - 6 + work_stroke / 2;
         }
+    } else if (binoculars) {
+        left_x = optics.far_hand.x;
+        left_y = optics.far_hand.y;
+        right_x = optics.near_hand.x;
+        right_y = optics.near_hand.y;
     } else if (watching_pose) {
         left_x = x - direction * 4;
         left_y = y - 6;
@@ -2202,6 +2224,8 @@ static inline void draw_worker_study(building_clock_surface_t* renderer, const b
         fill_rect(renderer, left_x, left_y, 2, 2, skin);
         fill_rect(renderer, right_x, right_y, 2, 2, skin);
     }
+    if (binoculars)
+        draw_binoculars(renderer, optics, direction, skin);
     if (bottle_break || smoking)
         draw_break_props(renderer, worker, x, y, direction, break_gesture, study);
     if (carrying && !climbing && !basket_carry && !sack_sling && !staging_pose) {

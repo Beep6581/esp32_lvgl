@@ -2,7 +2,25 @@
 
 #include "building_clock_runtime_navigation.h"
 #include "building_clock_simulation.h"
+#include <limits.h>
 #include <stddef.h>
+#include <stdlib.h>
+
+uint8_t building_clock_observation_digit(const building_clock_world_t* world, const building_clock_simulation_state_t* state, building_clock_point_t observer) {
+    uint8_t best = BUILDING_CLOCK_INVALID_ID;
+    int distance = INT_MAX;
+    for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
+        if (state->digits[digit].lifecycle == BUILDING_CLOCK_DIGIT_STABLE || state->digits[digit].lifecycle == BUILDING_CLOCK_DIGIT_COMPLETE)
+            continue;
+        const building_clock_point_t center = building_clock_rect_center(world->digit_work_areas[digit].envelope);
+        const int candidate = abs(center.x - observer.x) + abs(center.y - observer.y);
+        if (candidate < distance) {
+            best = digit;
+            distance = candidate;
+        }
+    }
+    return best;
+}
 
 building_clock_point_t building_clock_bottle_position(building_clock_point_t origin, int direction, uint32_t elapsed_ms) {
     _Static_assert(BUILDING_CLOCK_BOTTLE_FLIGHT_MS <= 2000U, "Recheck signed gravity arithmetic if extending the flight");

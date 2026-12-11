@@ -25,6 +25,9 @@ building_clock_point_t building_clock_bottle_position(building_clock_point_t ori
 building_clock_bottle_landing_t building_clock_bottle_landing(const building_clock_world_t* world, building_clock_point_t origin, int direction);
 /* Shared broad-platform spacing: contacts and snapshots use the same anchor. */
 building_clock_point_t building_clock_worker_presentation_position(const building_clock_world_t* world, const building_clock_simulation_state_t* state, uint8_t worker_id);
+/* Nearest active digit project; stable/complete digits are not work to watch.
+ * Equal distances choose the lower digit ID. No navigation or state changes. */
+uint8_t building_clock_observation_digit(const building_clock_world_t* world, const building_clock_simulation_state_t* state, building_clock_point_t observer);
 
 building_clock_rect_t building_clock_section_bounds(building_clock_rect_t envelope, building_clock_section_kind_t kind);
 building_clock_point_t building_clock_rect_center(building_clock_rect_t rect);

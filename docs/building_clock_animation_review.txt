@@ -8,7 +8,62 @@ Export helper uses a repository-local temporary frame directory and cleans
 it on exit. --keep-png is opt-in. --followup / --selected and an optional ID
 allow the same GIF-only workflow for new sheets and selected previews.
 User said "start"; Q7 sheet reviewed and selected.
-NEXT: W11 - hammering/securing masonry (sheet in review; awaiting selection).
+All 72 original entries reviewed. Selected binoculars now applied.
+W11 B (three-row rebound sheet): single-handed smooth strike with a one-pixel
+rebound applied. Q15 C: steadying the plumb line applied to the existing
+survey artwork; normal incidental scheduling does not currently select it.
+New binocular sheet: A previous rectangular optics, B-H round objectives,
+smaller eyepieces and twin tubes aimed at active masonry, with a small scan.
+Host-only proposals: build/animation_review/Q15_binoculars/Q15.gif.
+Binocular follow-up: previous D is new reference A. B-E overlap the two
+tubes/objectives and rotate about the eyes with 6/5/4/3 logical pixels of
+peak-to-peak lens-center travel. Shared D lens artwork, native pixel grid.
+Review only: build/animation_review/Q15_binocular_pivot/Q15.gif.
+Binocular motion B selected: six-pixel sweep, pivot at the eyes. Arrangement
+still under review. New A repeats that B; B-H compare separate barrels and
+side-by-side objectives joined at the small eyepieces, using ref/binoculars1.jpg
+and ref/binoculars2.jpg. All seven keep the selected motion and lens styling.
+Review only: build/animation_review/Q15_binocular_arrangement/Q15.gif.
+Arrangement G selected. Eyepiece follow-up keeps G's barrels and six-pixel
+sweep, but anchors the small end to the shared sprite's actual eye pixel
+(one pixel toward facing, thirteen above feet), not the hat. A old G,
+B corrected: build/animation_review/Q15_binocular_eyes/Q15.gif. Review only.
+That B is the new reference. Horizontal centering follow-up retains height,
+G's arrangement and six-pixel sweep, moving the visible eyepiece pair one
+or two pixels forward (mirrored for left-facing workers). A previous B,
+B +1, C +2: build/animation_review/Q15_binocular_horizontal/Q15.gif.
+Grip follow-up removes the handle-like hanging strap and raises both hands
+to the eyepiece/barrel necks. A previous +1 alignment, B corrected +1,
+C corrected +2. Height, G geometry and six-pixel sweep unchanged; review only:
+build/animation_review/Q15_binocular_grip/Q15.gif. C selected and implemented.
+Production binoculars retain G's barrels/D's round lenses, the six-pixel
+eye-pivot scan and C's two-pixel forward alignment. Both hands grip the small
+eyepiece necks; no handle/strap. Idle watching faces the nearest active digit,
+ties by digit ID; stable/complete digits keep the approved ordinary watch pose.
+The existing WATCH clock drives raising, scanning and lowering. Useful work,
+hazards and normal breaks interrupt it; no added jobs, delays, event timers or
+random draws. The observation ID uses existing worker-struct alignment space.
+Shared firmware/SDL artwork: building_clock_binocular_art.inc. The approved
+plumb line remains separate, in the existing survey artwork.
+Actual renderer versus approved C: build/animation_review/Q15_implemented/Q15.gif.
+Verification: shared optics match the approved study pixel-for-pixel in both
+facings; eye grip, scan, steep/vertical targets, safe idle admission, target
+completion and work/break interruption covered. Render/fallback, scene, crane
+and animation checks pass; firmware builds. Five-family upkeep replay passes.
+Known baseline failure: the post-quiet throughput assertion requires 87/96
+within 60 seconds, but both original ambient code and this implementation
+deliver 81/96, mean 52984 ms, max 74500 ms. All 96 completion times match;
+no timeout or evacuation failures. Not corrected in this animation-only change.
+Q15 equipment follow-up: A current notes, B-D lower/steady/sight a plumb
+line, E-H use binoculars toward active digit masonry (not a stable digit).
+Both directions and hat designs, native pixel scale; host-only proposals.
+build/animation_review/Q15_equipment/Q15.gif. C selected and applied.
+W11 rebound-distance follow-up: all rows use single-handed B, A at its
+current rebound and B-H reducing it to none. Native rounding can make
+nearby strengths coincide. No production change; 50 fps normal-speed GIF:
+build/animation_review/W11_rebound_distance/hammer_rebound_distance.gif.
+W11 three-row comparison: A current B (2 pixels/100%), B 1 pixel/50%,
+C no rebound. build/animation_review/W11_rebound_three/hammer_rebound_three.gif.
 Latest follow-up choices: E1 C, E2 D (narrower sheet), M7 B, Q8 B, W14 A.
 E2 D: tiny top-cut recoil applied to landed cargo, settling over at most
 520 ms without delaying the hoist. Release position/time survive load-slot
@@ -27,7 +82,7 @@ Q8 B: one dangling foot swings below the platform. Keep H's shoulder rub
 as the other resting pose, per the earlier request; worker identity/rest
 start select a stable pose without consuming random values.
 W14 A: keep the current smooth-writing artwork unchanged.
-Selections 2026-12-11: 70/72 entries reviewed; W11 and Q15 remain unresolved.
+Selections 2026-12-11: 72/72 entries reviewed; binocular grip C applied.
 Applied: W12 B, W13 C, Q8 H, Q9 E, Q11 E, Q12 B, Q13 E, Q14 B,
 M1 B, E4 C, M11 D, E6 B, E7 B, E13 C. W14: none of the studies;
 user requested smooth pen movement over paper, now implemented directly.
@@ -45,8 +100,8 @@ gestures are now available; C-H remain host-only proposals.
 W14: current smooth writing retained (A); seven proposals not installed.
 These extra reviews do not erase the existing accepted baseline choices.
 Host CLI: --followup-studies <existing-output-directory> [E1|M7|Q8|W14|CHECK]
-Q15 is quiet site surveying/note-taking, separate from W14's assigned
-inspection job. No selection yet. W11 was not included in the batch reply.
+Q15's old survey notes are now replaced by the selected plumb line.
+W14's assigned inspection still uses its approved clipboard writing.
 A3 retains A in production; an optional waving-arms follow-up is host-only.
 Follow-up: build/animation_review/batch_followup/A3/A3.gif
 Writing preview: build/animation_review/batch_followup/W14.gif
@@ -202,8 +257,8 @@ Do not treat an approved character design as approval of every motion.
 
 Pending
 -------
-[ ] W11 Hammering/securing masonry
-[ ] Q15 Surveying with clipboard/notes
+[x] W11 Single-handed B with one-pixel rebound (three-row comparison)
+[x] Q15 C Plumb line, steadied by the free hand; replaces survey notes
 
 Already fine-tuned / selected (do not repeat unless requested)
 -----------------------------------------------------------

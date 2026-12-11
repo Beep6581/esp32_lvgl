@@ -109,6 +109,59 @@ static inline void draw_work_arm(building_clock_surface_t* renderer, int x, int 
     fill_rect(renderer, hand_x, hand_y, 2, 2, skin);
 }
 
+typedef struct {
+    int hand_x, hand_y, handle_x;
+    bool impact;
+} hammer_gesture_t;
+
+static inline hammer_gesture_t hammer_gesture(int x, int y, int direction, int target_x, int target_y, uint64_t elapsed) {
+    /* W11 B, three-row sheet: unchanged lift/strike, one-pixel rebound. */
+    const unsigned ms = (unsigned)(elapsed % 880U);
+    const int contact_x = (target_x - x) * direction - 2, contact_y = target_y - y + 4;
+    int hx, hy, handle;
+    if (ms < 400U) {
+        const int p = (int)ms * 1000 / 400;
+        hx = 5 - p / 1000;
+        hy = -10 - 5 * p / 1000;
+        handle = 2 - 5 * p / 1000;
+    } else if (ms < 520U) {
+        const int p = ((int)ms - 400) * 1000 / 120, swing = p * (p + 1000) / 2000;
+        hx = 4 + (contact_x - 4) * swing / 1000;
+        hy = -15 + (contact_y + 15) * swing / 1000;
+        handle = -3 + 5 * swing / 1000;
+    } else if (ms < 630U) {
+        hx = contact_x;
+        handle = 2;
+        unsigned recoil = 0U;
+        if (ms >= 530U && ms < 560U)
+            recoil = (ms - 530U) * 1000U / 30U;
+        else if (ms >= 560U) {
+            const unsigned p = (ms - 560U) * 1000U / 70U;
+            recoil = 1000U - p * p / 1000U;
+        }
+        hy = contact_y - (int)((recoil + 500U) / 1000U);
+    } else {
+        const int p = ((int)ms - 630) * 1000 / 250;
+        hx = contact_x + (5 - contact_x) * p / 1000;
+        hy = contact_y + (-10 - contact_y) * p / 1000;
+        handle = 2;
+    }
+    return (hammer_gesture_t){x + direction * hx, y + hy, direction * handle, ms >= 520U && ms < 550U};
+}
+
+static inline void draw_plumb_line(building_clock_surface_t* renderer, int x, int y, int direction, uint32_t ms) {
+    /* Q15 C. Outboard of the girder front, like the crane's lifting plane. */
+    const unsigned extension = ms < 800U ? ms * 1000U / 800U : ms < 4000U ? 1000U : ms < 4800U ? (4800U - ms) * 1000U / 800U : 0U;
+    const int hand_x = x + direction * 7, hand_y = y - 16;
+    const int swing = ms < 2400U ? (work_triangle(ms, 800U, 4) - 2) * (2400 - (int)ms) / 2400 : 0;
+    const int bob_x = hand_x + swing, bob_y = hand_y + 4 + (int)extension * 30 / 1000;
+    set_color(renderer, COLOR_ROPE);
+    (void)building_clock_draw_line(renderer, hand_x, hand_y, bob_x, bob_y);
+    fill_rect(renderer, bob_x - 1, bob_y, 3, 3, COLOR_STEEL);
+    fill_rect(renderer, bob_x, bob_y + 3, 1, 1, COLOR_WORKER);
+    fill_rect(renderer, hand_x - 2, hand_y - 1, 4, 2, COLOR_BOOTS);
+}
+
 static inline building_clock_point_t draw_inspection_clipboard(building_clock_surface_t* renderer, int x, int y, int direction, uint32_t elapsed) {
     const int board_x = x + direction * 5;
     fill_rect(renderer, board_x - 2, y - 11, 6, 8, COLOR_BOOTS);
@@ -122,3 +175,5 @@ static inline building_clock_point_t draw_inspection_clipboard(building_clock_su
     fill_rect(renderer, tip_x, tip_y, 1, 1, COLOR_MASONRY_DARK);
     return (building_clock_point_t){(int16_t)(tip_x + direction * 3), (int16_t)(tip_y - 3)};
 }
+
+#include "building_clock_binocular_art.inc"

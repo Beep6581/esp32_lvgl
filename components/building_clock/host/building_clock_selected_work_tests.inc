@@ -183,7 +183,61 @@ static void test_selected_crane_release(building_clock_surface_t* renderer, SDL_
     puts("Crane release: pixel-exact E2 D, paired/single loads, slot reuse, bounded expiry and no dangling tag rope");
 }
 
+static void test_selected_binoculars(building_clock_surface_t* renderer, SDL_Surface* canvas) {
+    uint16_t reference[40][64];
+    for (int d = -1; d <= 1; d += 2) {
+        const building_clock_point_t focus = {(int16_t)(d > 0 ? 147 : 77), 118};
+        int lowest = INT_MAX, highest = INT_MIN;
+        for (unsigned ms = 0U; ms < 5600U; ms += 40U) {
+            const binocular_gesture_t pose = binocular_gesture(112, 150, d, focus, ms);
+            if (ms >= 600U && ms <= 4100U) {
+                assert(pose.eye_y == 137 && pose.eye_x == 112 + d * 3);
+                if (pose.axis_y < lowest)
+                    lowest = pose.axis_y;
+                if (pose.axis_y > highest)
+                    highest = pose.axis_y;
+            }
+            set_color(renderer, COLOR_BACKGROUND);
+            (void)building_clock_draw_clear(renderer);
+            review_binocular_barrels(renderer, pose.eye_x, pose.eye_y, pose.axis_x, pose.axis_y, pose.radius, 5U);
+            fill_rect(renderer, pose.far_hand.x, pose.far_hand.y, 2, 2, COLOR_SKIN);
+            fill_rect(renderer, pose.near_hand.x, pose.near_hand.y, 2, 2, COLOR_SKIN);
+            for (size_t y = 0U; y < 40U; y++)
+                memcpy(reference[y], &renderer->pixels[(110U + y) * renderer->stride + 80U], sizeof(reference[y]));
+            set_color(renderer, COLOR_BACKGROUND);
+            (void)building_clock_draw_clear(renderer);
+            draw_binoculars(renderer, pose, d, COLOR_SKIN);
+            for (size_t y = 0U; y < 40U; y++)
+                assert(memcmp(reference[y], &renderer->pixels[(110U + y) * renderer->stride + 80U], sizeof(reference[y])) == 0);
+        }
+        assert(lowest == -8 && highest == -2);
+        const binocular_gesture_t up = binocular_gesture(112, 150, d, focus, 1400U);
+        const binocular_gesture_t down = binocular_gesture(112, 150, d, focus, 3000U);
+        assert(up.axis_y == -2 && abs(up.axis_x) == 11 && down.axis_y == -8 && abs(down.axis_x) == 7);
+        for (int y = 0; y <= 480; y += 20) {
+            const binocular_gesture_t steep = binocular_gesture(112, 150, d, (building_clock_point_t){113, (int16_t)y}, 1400U);
+            assert(abs(steep.axis_x) <= 13 && abs(steep.axis_y) <= 13 && steep.radius <= 13);
+        }
+    }
+    (void)canvas;
+    puts("Binocular C: pixel-exact shared optics, mirrored eye grip, six-pixel pivot, bounded steep/vertical targets");
+}
+
 static void test_selected_work_gestures(building_clock_surface_t* renderer, SDL_Surface* canvas) {
+    for (int direction = -1; direction <= 1; direction += 2) {
+        const int x = 112, y = 150, target_x = x + direction * 8, target_y = y - 9;
+        const hammer_gesture_t contact = hammer_gesture(x, y, direction, target_x, target_y, 520U);
+        const hammer_gesture_t rebound = hammer_gesture(x, y, direction, target_x, target_y, 560U);
+        const hammer_gesture_t settled = hammer_gesture(x, y, direction, target_x, target_y, 630U);
+        assert(contact.impact && contact.hand_x + contact.handle_x == target_x && contact.hand_y - 4 == target_y);
+        assert(!rebound.impact && rebound.hand_y == contact.hand_y - 1);
+        assert(settled.hand_y == contact.hand_y);
+        for (unsigned ms = 0U; ms < 880U; ms += 10U) {
+            const hammer_gesture_t pose = hammer_gesture(x, y, direction, target_x, target_y, ms);
+            const hammer_gesture_t next = hammer_gesture(x, y, direction, target_x, target_y, ms + 880U);
+            assert(pose.hand_x == next.hand_x && pose.hand_y == next.hand_y && pose.handle_x == next.handle_x && pose.impact == next.impact);
+        }
+    }
     building_clock_world_t world;
     building_clock_scene_snapshot_t scene;
     prepare_break_scene(&scene, &world);

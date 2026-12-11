@@ -15,6 +15,11 @@ static void hammer_study_arm(building_clock_surface_t* renderer, int x, int y, i
 }
 
 static void draw_hammer_study(building_clock_surface_t* renderer, building_clock_scene_snapshot_t* scene, unsigned variant, unsigned design) {
+    /* Extra study rows all use B; only the rebound distance changes. */
+    static const unsigned strengths[] = {1000U, 857U, 714U, 571U, 429U, 286U, 143U, 0U, 500U};
+    const unsigned strength = variant >= 8U ? strengths[variant - 8U] : 1000U;
+    if (variant >= 8U)
+        variant = 1U;
     if (variant == 0U) {
         draw_worker_design(renderer, scene, 0U, false, design);
         return;
@@ -62,11 +67,15 @@ static void draw_hammer_study(building_clock_surface_t* renderer, building_clock
         const unsigned p = (ms - contact_end) * 1000U / (rebound_end - contact_end);
         hx = contact_x;
         hy = hammer_study_lerp(contact_y, contact_y - rebound, p);
+        if (strength != 1000U)
+            hy = contact_y - (int)((rebound * strength * p + 500000U) / 1000000U);
         tool_dx = 2;
     } else if (ms < settle_end) {
         const unsigned p = (ms - rebound_end) * 1000U / (settle_end - rebound_end);
         hx = contact_x;
         hy = hammer_study_lerp(contact_y - rebound, contact_y, p * p / 1000U);
+        if (strength != 1000U)
+            hy = contact_y - (int)((rebound * strength * (1000U - p * p / 1000U) + 500000U) / 1000000U);
         tool_dx = 2;
     } else {
         const unsigned p = (ms - settle_end) * 1000U / (cycle - settle_end);
@@ -106,10 +115,15 @@ static void draw_hammer_study(building_clock_surface_t* renderer, building_clock
     }
 }
 
-static void save_hammer_studies(const char* directory) {
+static void save_hammer_studies(const char* directory, unsigned rebound_rows) {
+    const bool rebound_only = rebound_rows != 0U;
+    const unsigned row_count = rebound_only ? rebound_rows : 8U;
     static const char* labels[8] = {"A CURRENT / REF", "B FAST + REBOUND", "C SHORT REBOUND", "D LONGER SWING", "E SNAP STRIKE", "F HIGH LIFT", "G TWO STRIKES", "H BRACED STRIKE"};
+    static const char* rebound_labels[8] = {"A W11 B / 100%", "B REBOUND 86%", "C REBOUND 71%", "D REBOUND 57%", "E REBOUND 43%", "F REBOUND 29%", "G REBOUND 14%", "H NO REBOUND"};
+    static const char* three_labels[3] = {"A 2 PIXELS 100%", "B 1 PIXEL 50%", "C NO REBOUND"};
+    static const unsigned three_styles[3] = {8U, 16U, 15U};
     static const char* headings[4] = {"HARD HAT GROUND", "HARD HAT ROPE", "FLAT CAP GROUND", "FLAT CAP ROPE"};
-    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1184, 1232, 16, SDL_PIXELFORMAT_RGB565);
+    SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1184, 80 + (int)row_count * 144, 16, SDL_PIXELFORMAT_RGB565);
     SDL_Surface* stage = SDL_CreateRGBSurfaceWithFormat(0, 480, 480, 16, SDL_PIXELFORMAT_RGB565);
     assert(canvas != NULL && stage != NULL);
     building_clock_surface_t* renderer = building_clock_sdl_surface_create(canvas);
@@ -129,13 +143,16 @@ static void save_hammer_studies(const char* directory) {
         worker->state_elapsed_ms = frame * 10U;
         set_color(renderer, COLOR_BACKGROUND);
         (void)building_clock_draw_clear(renderer);
-        draw_text(renderer, 10, 8, 1, COLOR_WORKER, "W11 / HAMMER REVISION / A REFERENCE SIZE / B LIFT + QUICK STRIKE / HARD CONTACT + SPRING REBOUND");
+        draw_text(renderer, 10, 8, 1, COLOR_WORKER,
+                  rebound_rows == 3U ? "W11 / SINGLE-HANDED B / A TWO PIXELS / B ONE PIXEL / C NO REBOUND"
+                  : rebound_only     ? "W11 / SINGLE-HANDED B / REBOUND DISTANCE ONLY / A CURRENT B / H NO REBOUND"
+                                     : "W11 / HAMMER REVISION / A REFERENCE SIZE / B LIFT + QUICK STRIKE / HARD CONTACT + SPRING REBOUND");
         draw_text(renderer, 10, 24, 1, COLOR_WORKER, "SAME SMALL HAMMER IN ALL ROWS / NATIVE + EXACT 4X / GROUND RIGHT + ROPE LEFT / GAMEPLAY UNCHANGED");
         for (unsigned group = 0U; group < 4U; group++)
             draw_text(renderer, 150 + (int)group * 240, 46, 1, COLOR_WORKER, headings[group]);
-        for (unsigned variant = 0U; variant < 8U; variant++) {
+        for (unsigned variant = 0U; variant < row_count; variant++) {
             const int top = 80 + (int)variant * 144;
-            draw_text(renderer, 8, top + 64, 1, COLOR_WORKER, labels[variant]);
+            draw_text(renderer, 8, top + 64, 1, COLOR_WORKER, rebound_rows == 3U ? three_labels[variant] : rebound_only ? rebound_labels[variant] : labels[variant]);
             for (unsigned group = 0U; group < 4U; group++) {
                 const bool suspended = group % 2U != 0U;
                 const int direction = suspended ? -1 : 1;
@@ -149,7 +166,7 @@ static void save_hammer_studies(const char* directory) {
                     fill_rect(actor_renderer, 49, 152, 34, 3, COLOR_STEEL_DARK);
                 outline_rect(actor_renderer, (building_clock_rect_t){(int16_t)(65 + direction * 8 - 3), 139, 7U, 5U}, COLOR_STEEL_DARK);
                 const building_clock_scene_snapshot_t before = scene;
-                draw_hammer_study(actor_renderer, &scene, variant, group < 2U ? 0U : 3U);
+                draw_hammer_study(actor_renderer, &scene, rebound_rows == 3U ? three_styles[variant] : rebound_only ? variant + 8U : variant, group < 2U ? 0U : 3U);
                 assert(memcmp(&before, &scene, sizeof(scene)) == 0);
                 SDL_Rect source = {47, 123, 38, 33};
                 for (unsigned size = 0U; size < 2U; size++) {

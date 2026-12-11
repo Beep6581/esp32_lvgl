@@ -584,6 +584,7 @@ typedef struct {
     uint8_t route_edge_ids[BUILDING_CLOCK_MAX_WORKER_ROUTE_EDGES];
     uint16_t edge_progress_per_mille;
     uint8_t action_phase;
+    uint8_t observed_digit_id; /* Idle WATCH target; INVALID means no active work. */
     uint32_t state_elapsed_ms;
     uint32_t behavior_timer_ms;
     /* Absolute simulation time: wobbling and one-third walking speed until then. */

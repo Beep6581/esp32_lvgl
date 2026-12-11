@@ -806,7 +806,7 @@ int main(int argc, char** argv) {
         const bool check = argc == 4 && strcmp(argv[3], "CHECK") == 0;
         const char* only = argc == 4 && !check ? argv[3] : NULL;
         if (only != NULL && find_followup_study(only) == NULL) {
-            fprintf(stderr, "Follow-up ID must be E1, E2, M7, Q8 or W14\n");
+            fprintf(stderr, "Follow-up ID must be E1, E2, M7, Q8, Q15 or W14\n");
             SDL_Quit();
             return 1;
         }
@@ -825,8 +825,8 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return ok ? 0 : 1;
     }
-    if (argc == 3 && strcmp(argv[1], "--hammer-studies") == 0) {
-        save_hammer_studies(argv[2]);
+    if (argc == 3 && (strcmp(argv[1], "--hammer-studies") == 0 || strcmp(argv[1], "--hammer-rebound-studies") == 0 || strcmp(argv[1], "--hammer-rebound-three-studies") == 0)) {
+        save_hammer_studies(argv[2], strcmp(argv[1], "--hammer-rebound-three-studies") == 0 ? 3U : strcmp(argv[1], "--hammer-rebound-studies") == 0 ? 8U : 0U);
         SDL_Quit();
         return 0;
     }
@@ -908,6 +908,7 @@ int main(int argc, char** argv) {
     test_selected_rope_setup(renderer, canvas);
     test_selected_rope_travel(renderer, canvas);
     test_selected_work_gestures(renderer, canvas);
+    test_selected_binoculars(renderer, canvas);
     test_selected_crane_sway(renderer, canvas);
     test_selected_crane_release(renderer, canvas);
     test_selected_mouse_and_sling(renderer, canvas);

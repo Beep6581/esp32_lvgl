@@ -141,10 +141,11 @@ static bool save_remaining_studies(const char* directory, const char* only, bool
         const bool tall = index == 13U || index == 14U || index >= 19U;
         const bool mouse_detail = index == 23U || index == 24U;
         const bool dangling = followup && strcmp(study->id, "Q8") == 0;
-        const int crop_h = machinery ? 90 : index == 13U ? 96 : dangling ? 48 : mouse_detail ? 32 : tall ? 80 : 40;
+        const bool surveying = followup && strcmp(study->id, "Q15") == 0;
+        const int crop_h = machinery ? 90 : index == 13U ? 96 : surveying ? 72 : dangling ? 48 : mouse_detail ? 32 : tall ? 80 : 40;
         const int crop_w = machinery ? 144 : 80;
         const int row_h = crop_h * 4 + 20;
-        const unsigned row_count = current_only ? 1U : 8U;
+        const unsigned row_count = current_only ? 1U : surveying ? 2U : 8U;
         SDL_Surface* canvas = SDL_CreateRGBSurfaceWithFormat(0, 1136, 90 + row_h * (int)row_count, 16, SDL_PIXELFORMAT_RGB565);
         assert(canvas != NULL);
         building_clock_surface_t* r = building_clock_sdl_surface_create(canvas);
@@ -171,7 +172,10 @@ static bool save_remaining_studies(const char* directory, const char* only, bool
                 const int top = 80 + (int)variant * row_h;
                 char label[64];
                 (void)snprintf(label, sizeof(label), "%c%s %s", 'A' + (int)variant, !followup && variant != 0U && variant == remaining_selected_variant(study->id) ? "*" : "",
-                               variant == 0U ? (followup && strcmp(study->id, "E2") == 0 ? "PREVIOUS E2 B" : "CURRENT / REF") : study->choices[variant - 1U]);
+                               variant == 0U ? (surveying                                  ? "IMPLEMENTED C"
+                                                : followup && strcmp(study->id, "E2") == 0 ? "PREVIOUS E2 B"
+                                                                                           : "CURRENT / REF")
+                                             : study->choices[variant - 1U]);
                 draw_text(r, 8, top + row_h / 2, 1, COLOR_WORKER, label);
                 for (unsigned view = 0U; view < (machinery ? 1U : 2U); view++) {
                     building_clock_world_t world;
@@ -204,7 +208,7 @@ static bool save_remaining_studies(const char* directory, const char* only, bool
                     /* Fixtures own copies, never the source scene or world. */
                     assert(memcmp(&before, &scene, sizeof(scene)) == 0);
                     assert(memcmp(&world_before, &world, sizeof(world)) == 0);
-                    SDL_Rect source = {machinery ? 60 : 76, (index == 13U ? 164 : dangling ? 170 : 154) - crop_h, crop_w, crop_h};
+                    SDL_Rect source = {machinery ? 60 : 76, (index == 13U ? 164 : surveying ? 182 : dangling ? 170 : 154) - crop_h, crop_w, crop_h};
                     for (int sy = source.y; sy < source.y + source.h; sy++) {
                         const uint16_t* pixels = (const uint16_t*)((const uint8_t*)stage->pixels + sy * stage->pitch);
                         for (int sx = source.x; sx < source.x + source.w; sx++)
@@ -223,8 +227,8 @@ static bool save_remaining_studies(const char* directory, const char* only, bool
         }
         fprintf(manifest, "%s\t%s\t%u\n", study->id, study->title, study->duration_ms);
         fprintf(html, "<section id='%s'><h2>%s - %s</h2><p>", study->id, study->id, study->title);
-        for (unsigned choice = 0U; !current_only && choice < 7U; choice++)
-            fprintf(html, "%c: %s%s", 'B' + (int)choice, study->choices[choice], choice == 6U ? "" : " / ");
+        for (unsigned choice = 0U; !current_only && choice + 1U < row_count; choice++)
+            fprintf(html, "%c: %s%s", 'B' + (int)choice, study->choices[choice], choice + 2U == row_count ? "" : " / ");
         fprintf(html, "</p><a href='%s.gif'>Open GIF</a><br><img loading='lazy' src='%s.gif' alt='%s eight-row animation sheet'></section>", study->id, study->id, study->id);
         building_clock_sdl_surface_destroy(r);
         SDL_FreeSurface(canvas);
@@ -244,7 +248,7 @@ static bool save_remaining_studies(const char* directory, const char* only, bool
         }
         if (check_only) {
             printf("%s signatures:", study->id);
-            for (unsigned variant = 0U; variant < 8U; variant++)
+            for (unsigned variant = 0U; variant < row_count; variant++)
                 printf(" %08" PRIx32, signatures[variant]);
             putchar('\n');
         }
@@ -255,6 +259,6 @@ static bool save_remaining_studies(const char* directory, const char* only, bool
     fclose(html);
     building_clock_sdl_surface_destroy(actor);
     SDL_FreeSurface(stage);
-    assert(exported == (only != NULL ? 1U : current_only ? 16U : followup ? 5U : 43U));
+    assert(exported == (only != NULL ? 1U : current_only ? 16U : followup ? 6U : 43U));
     return !check_only || unique;
 }

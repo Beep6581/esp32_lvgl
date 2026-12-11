@@ -1,5 +1,7 @@
 #include "building_clock_accidents.h"
+#include "building_clock_events.h"
 #include "building_clock_generator.h"
+#include "building_clock_geometry.h"
 #include "building_clock_scene.h"
 #include "building_clock_upkeep.h"
 #include "building_clock_world_selection.h"
@@ -69,6 +71,45 @@ static void step(uint32_t elapsed) {
             }
         }
     }
+}
+
+static void test_binocular_watching(void) {
+    setup(UINT64_C(0xf9fd2ded6d5b25c6));
+    simulation.state.digits[3].lifecycle = BUILDING_CLOCK_DIGIT_STRUCTURE;
+    building_clock_worker_t* worker = &simulation.state.workers[0];
+    bool found = false;
+    for (uint8_t node = 0U; node < world.navigation.node_count; node++) {
+        const building_clock_point_t point = world.navigation.nodes[node].position;
+        if (building_clock_navigation_node_capacity(&world, node) >= BUILDING_CLOCK_MAX_WORKERS && building_clock_incidental_path_safe(&simulation, &world, 0U, point, point)) {
+            worker->position = point;
+            found = true;
+            break;
+        }
+    }
+    assert(found);
+    for (unsigned event = 0U; event < BUILDING_CLOCK_EVENT_COUNT; event++)
+        simulation.incidental_due_ms[event] = UINT64_MAX;
+    const building_clock_point_t position = worker->position;
+    const building_clock_random_t random = simulation.worker_random;
+    assert(building_clock_observation_digit(&world, &simulation.state, position) == 3U);
+    assert(building_clock_ambient_advance(&simulation, &world, 0U, 50U));
+    assert(worker->state == BUILDING_CLOCK_WORKER_WATCH && worker->observed_digit_id == 3U && worker->state_elapsed_ms == 0U);
+    const building_clock_point_t center = building_clock_rect_center(world.digit_work_areas[3].envelope);
+    assert((worker->facing == BUILDING_CLOCK_FACING_LEFT) == (center.x < position.x));
+    assert(building_clock_ambient_advance(&simulation, &world, 0U, 50U));
+    assert(worker->state_elapsed_ms == 50U && memcmp(&worker->position, &position, sizeof(position)) == 0);
+    assert(memcmp(&random, &simulation.worker_random, sizeof(random)) == 0);
+    simulation.state.digits[3].lifecycle = BUILDING_CLOCK_DIGIT_COMPLETE;
+    assert(building_clock_observation_digit(&world, &simulation.state, position) == BUILDING_CLOCK_INVALID_ID);
+    assert(building_clock_ambient_advance(&simulation, &world, 0U, 50U));
+    assert(worker->observed_digit_id == BUILDING_CLOCK_INVALID_ID);
+    worker->current_job_id = 0U;
+    assert(!building_clock_ambient_advance(&simulation, &world, 0U, 50U));
+    worker->current_job_id = BUILDING_CLOCK_INVALID_ID;
+    simulation.incidental_due_ms[BUILDING_CLOCK_EVENT_BOTTLE] = 0U;
+    assert(building_clock_ambient_advance(&simulation, &world, 0U, 50U));
+    assert(worker->state == BUILDING_CLOCK_WORKER_DRINK && worker->observed_digit_id == BUILDING_CLOCK_INVALID_ID);
+    puts("Binocular watching: actual active digit, semantic facing/clock, no RNG or movement, completion and work/break interruption");
 }
 
 static void test_living_site(void) {
@@ -247,6 +288,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     assert(argc == 1);
+    test_binocular_watching();
     test_living_site();
     test_interruptions();
     test_post_quiet_transitions();

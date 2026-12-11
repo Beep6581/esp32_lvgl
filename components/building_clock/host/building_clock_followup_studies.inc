@@ -5,6 +5,7 @@ static const remaining_study_t followup_studies[] = {
     {"E2", "Narrower sling recoil - A is previous E2 B", 2400, {"MEDIUM SNAP", "SMALL SNAP", "TINY SNAP", "SMALL NO HOP", "SMALL SLOW", "SMALL QUICK", "SMALL STAGGER"}},
     {"M7", "Current eating - mouse color contrast", 1600, {"SLATE + PEACH", "LAVENDER + ROSE", "BROWN + CREAM", "CHARCOAL + CORAL", "BLUE GREY + IVORY", "WARM GREY + RUST", "PEARL + BERRY"}},
     {"Q8", "Current shoulder rub versus dangling feet", 4800, {"ONE FOOT SWING", "ALTERNATE FEET", "SLOW TOE LIFT", "EAGER BOOT SWING", "BOTH FEET TOGETHER", "HEEL AND TOE", "LAZY ALTERNATION"}},
+    {"Q15", "Implemented binoculars - approved C comparison", 5600, {"APPROVED C STUDY"}},
     {"W14", "Writing with clipboard - new gestures", 3200, {"SHORT SMOOTH LINES", "QUICK NOTES", "LONG STROKE + LIFT", "TICK BOXES", "WRITE + CHECK", "UNDERLINE", "LOW BRACED BOARD"}},
 };
 
@@ -268,6 +269,230 @@ static void review_writing(building_clock_surface_t* r, building_clock_scene_sna
     fill_rect(r, tip_x, tip_y, 1, 1, COLOR_MASONRY_DARK);
 }
 
+static uint8_t review_survey_target(const building_clock_scene_snapshot_t* s) {
+    uint8_t best = BUILDING_CLOCK_INVALID_ID;
+    int distance = INT_MAX;
+    for (uint8_t digit = 0U; digit < BUILDING_CLOCK_DIGIT_COUNT; digit++) {
+        const building_clock_digit_lifecycle_t phase = s->state.digits[digit].lifecycle;
+        if (phase < BUILDING_CLOCK_DIGIT_FOUNDATION || phase > BUILDING_CLOCK_DIGIT_FINISHING)
+            continue;
+        const building_clock_point_t center = building_clock_rect_center(s->world->digit_work_areas[digit].envelope);
+        const int candidate = abs(center.x - s->state.workers[0].position.x) + abs(center.y - s->state.workers[0].position.y);
+        if (candidate < distance) {
+            best = digit;
+            distance = candidate;
+        }
+    }
+    return best;
+}
+
+static void review_optics_disk(building_clock_surface_t* r, int x, int y, int radius, building_clock_draw_color_t color) {
+    for (int dy = -radius; dy <= radius; dy++) {
+        for (int dx = -radius; dx <= radius; dx++) {
+            if (dx * dx + dy * dy <= radius * radius + radius / 2)
+                fill_rect(r, x + dx, y + dy, 1, 1, color);
+        }
+    }
+}
+
+static void review_binocular_barrels(building_clock_surface_t* r, int eye_x, int eye_y, int ux, int uy, int radius, unsigned style) {
+    static const struct {
+        int front_along, front_across, rear_along, rear_across;
+    } layouts[] = {
+        {-6, -3, -2, -1}, {-5, -2, -2, 0}, {-5, -3, -2, -1}, {-6, -2, -2, 0}, {-4, -4, -1, -1}, {-7, -3, -3, -1}, {-5, -3, -2, -1},
+    };
+    const int d = ux > 0 ? 1 : -1;
+    /* A short common hinge joins the small eyepieces, not the objectives. */
+    review_line(r, eye_x - d * 2, eye_y - 1, eye_x + d * 3, eye_y - 1, COLOR_STEEL);
+    fill_rect(r, eye_x + d, eye_y - 2, 2, 2, COLOR_STEEL_DARK);
+    for (unsigned pass = 0U; pass < 2U; pass++) {
+        for (unsigned barrel = 0U; barrel < 2U; barrel++) {
+            const bool far = barrel == 0U;
+            const int ra = far ? layouts[style].rear_along : 0, rc = far ? layouts[style].rear_across : 0;
+            const int fa = far ? layouts[style].front_along : 0, fc = far ? layouts[style].front_across : 0;
+            const int rear_x = eye_x + d * (abs(ux) * ra - uy * rc) / radius;
+            const int rear_y = eye_y + (uy * ra + abs(ux) * rc) / radius;
+            const int front_x = eye_x + ux + d * (abs(ux) * fa - uy * fc) / radius;
+            const int front_y = eye_y + uy + (uy * fa + abs(ux) * fc) / radius;
+            if (pass == 0U) {
+                for (int step = 0; step <= 10; step++) {
+                    const int px = rear_x + (front_x - rear_x) * step / 10;
+                    const int py = rear_y + (front_y - rear_y) * step / 10;
+                    review_optics_disk(r, px, py, step < 5 ? 1 : 2, COLOR_STEEL_DARK);
+                }
+                continue;
+            }
+            /* Both bodies first, then both objectives: the near tube must
+             * not paint over the far lens and merge everything into a cone. */
+            review_optics_disk(r, rear_x, rear_y, 1, COLOR_STEEL);
+            fill_rect(r, rear_x, rear_y, 1, 1, COLOR_BOOTS);
+            const int lens_radius = style == 6U && far ? 2 : 3;
+            review_optics_disk(r, front_x, front_y, lens_radius, COLOR_STEEL);
+            review_optics_disk(r, front_x, front_y, lens_radius - 1, COLOR_CRANE_DARK);
+            fill_rect(r, front_x, front_y - 1, 1, 1, COLOR_CRANE);
+            fill_rect(r, front_x - d, front_y - 1, 1, 1, COLOR_WORKER);
+        }
+    }
+}
+
+static void review_round_binoculars(building_clock_surface_t* r, building_clock_scene_snapshot_t* s, unsigned variant, unsigned design, unsigned ms) {
+    const uint8_t target = review_survey_target(s);
+    assert(target < BUILDING_CLOCK_DIGIT_COUNT);
+    const building_clock_rect_t envelope = s->world->digit_work_areas[target].envelope;
+    const int x = 112, y = 150, d = s->state.workers[0].facing == BUILDING_CLOCK_FACING_RIGHT ? 1 : -1;
+    const int focus_x = d > 0 ? envelope.x + 7 : envelope.x + envelope.width - 7;
+    const int focus_y = envelope.y + 8;
+    const unsigned raised = ms < 600U ? ms * 1000U / 600U : ms < 4100U ? 1000U : ms < 4700U ? (4700U - ms) * 1000U / 600U : 0U;
+    /* The shared idle sprite's eye is (x + facing, y - 13), below the brim.
+     * Keep the old G anchor only for the before/after reference row. */
+    const bool eye_aligned = variant >= 23U;
+    const bool eyepiece_grip = variant >= 26U;
+    const int forward = eye_aligned ? (int)(variant - (eyepiece_grip ? 25U : 23U)) : 0;
+    const int eye_x = x + d * (eye_aligned ? 1 : 3), eye_y = y - 7 - (int)raised * (eye_aligned ? 6 : 9) / 1000;
+    assert(!eye_aligned || raised != 1000U || (eye_x == x + d && eye_y == y - 13));
+    const bool overlapping = variant >= 8U, arrangement = variant >= 16U;
+    const int length = variant == 4U ? 7 : variant == 5U ? 12 : 10;
+    const int dx = focus_x - eye_x, dy = focus_y - eye_y;
+    const int scan = raised == 1000U ? review_triangle(ms - 600U, variant == 7U ? 3600U : 2600U, variant == 7U ? 4 : 2) - (variant == 7U ? 2 : 1) : 0;
+    int ux = d * length, uy = dy * length / abs(dx) + scan;
+    const int radius = overlapping || variant == 3U ? 3 : 2, spread = radius + 1;
+    const int baseline_y = dy * length / abs(dx);
+    const int radius_squared = length * length + baseline_y * baseline_y;
+    int pivot_radius = length;
+    if (overlapping) {
+        /* Sine sampling slows naturally at each turn. The requested travel
+         * is peak-to-peak logical pixels, before rounding to the pixel grid. */
+        const unsigned travel = arrangement ? 6U : 14U - variant;
+        const unsigned phase = ms >= 600U ? (ms - 600U) % 3200U * 2000U / 3200U : 0U;
+        const int sine = (phase < 1000U ? 1 : -1) * crane_half_swing(phase % 1000U);
+        const int sweep = ((sine + 1000) * (int)travel + 1000) / 2000 - (int)(travel / 2U);
+        uy = baseline_y + sweep * (int)raised / 1000;
+        /* Keep the same radius about the eyes, rather than translating or
+         * stretching the barrels. The search is bounded by the short tube. */
+        int horizontal = 0;
+        while ((horizontal + 1) * (horizontal + 1) + uy * uy <= radius_squared)
+            horizontal++;
+        ux = d * horizontal;
+        assert(horizontal * horizontal + uy * uy <= radius_squared);
+        while ((pivot_radius + 1) * (pivot_radius + 1) <= radius_squared)
+            pivot_radius++;
+    }
+    const int hand_x = eye_x + d * ((eyepiece_grip ? 1 : 2) + forward), hand_y = eye_y + (eyepiece_grip ? 0 : 3);
+    const int knob = variant == 6U && raised == 1000U ? (int)(ms / 240U % 2U) : 0;
+    review_pose(r, s, design, x, y, 0, d * (hand_x - x), hand_y - y + knob, d * (hand_x - x) - 2, hand_y - y + 1, 0);
+    if (!eyepiece_grip)
+        review_line(r, x + d * 2, y - 10, hand_x, hand_y + 3, COLOR_BOOTS);
+    if (arrangement) {
+        /* G's far eyepiece sits behind its local origin. Correct the pair's
+         * visible center, not just the origin's nominal eye coordinate. */
+        review_binocular_barrels(r, eye_x + d * forward, eye_y, ux, uy, pivot_radius, eye_aligned ? 5U : variant - 16U);
+        const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : (building_clock_draw_color_t){213, 153, 120, 255};
+        if (eyepiece_grip)
+            fill_rect(r, hand_x - d * 2, hand_y + 1, 2, 2, skin);
+        fill_rect(r, hand_x, hand_y, 2, 2, skin);
+        assert((focus_x - eye_x) * ux > 0);
+        return;
+    }
+    const building_clock_draw_color_t rim = variant == 2U ? COLOR_WORKER : COLOR_STEEL;
+    for (int side = -1; side <= 1; side += 2) {
+        /* Objective spacing and tube axes rotate together. The smaller
+         * eyepieces stay beside the eyes; the objectives aim at real work. */
+        const bool far = side < 0;
+        const int rear_x = overlapping ? eye_x - (far ? d : 0) : eye_x - side * uy * 2 / length;
+        const int rear_y = overlapping ? eye_y - (far ? 1 : 0) : eye_y + side * d * 2;
+        const int front_x = eye_x + ux + (overlapping ? (far ? (d * uy * 4 - ux * 2) / pivot_radius : 0) : -side * uy * spread / length);
+        const int front_y = eye_y + uy + (overlapping ? (far ? (-abs(ux) * 4 - uy * 2) / pivot_radius : 0) : side * d * spread);
+        for (int step = 0; step <= length; step++) {
+            const int px = rear_x + (front_x - rear_x) * step / length;
+            const int py = rear_y + (front_y - rear_y) * step / length;
+            review_optics_disk(r, px, py, step < length / 2 ? 1 : radius - 1, COLOR_STEEL_DARK);
+        }
+        review_optics_disk(r, rear_x, rear_y, 1, COLOR_BOOTS);
+        review_optics_disk(r, front_x, front_y, radius, rim);
+        review_optics_disk(r, front_x, front_y, radius - 1, COLOR_CRANE_DARK);
+        fill_rect(r, front_x, front_y - 1, 1, 1, COLOR_CRANE);
+        fill_rect(r, front_x - d, front_y - 1, 1, 1, COLOR_WORKER);
+    }
+    const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : (building_clock_draw_color_t){213, 153, 120, 255};
+    fill_rect(r, hand_x, hand_y + knob, 2, 2, skin);
+    assert((focus_x - eye_x) * ux > 0);
+}
+
+static void review_survey_equipment(building_clock_surface_t* r, building_clock_scene_snapshot_t* s, unsigned variant, unsigned view, unsigned ms) {
+    building_clock_world_t* world = (building_clock_world_t*)s->world;
+    building_clock_worker_t* worker = &s->state.workers[0];
+    const unsigned design = view == 0U ? 0U : 3U;
+    const int x = 112, y = 150, target_side = view == 0U ? 1 : -1;
+    world->digit_work_areas[0].envelope = (building_clock_rect_t){(int16_t)(target_side > 0 ? 140 : 6), (int16_t)(variant >= 8U ? 110 : 122), 78, 144};
+    world->digit_work_areas[1].envelope = (building_clock_rect_t){(int16_t)(target_side > 0 ? 6 : 140), 122, 78, 144};
+    s->state.digits[0].lifecycle = BUILDING_CLOCK_DIGIT_STRUCTURE;
+    s->state.digits[1].lifecycle = BUILDING_CLOCK_DIGIT_STABLE;
+    const uint8_t target = review_survey_target(s);
+    assert(target == 0U); /* A stable numeral on the other side is not a target. */
+    const building_clock_point_t center = building_clock_rect_center(world->digit_work_areas[target].envelope);
+    const int d = center.x < x ? -1 : 1;
+    worker->facing = d > 0 ? BUILDING_CLOCK_FACING_RIGHT : BUILDING_CLOCK_FACING_LEFT;
+    /* A cropped edge of full-size digit masonry, never a miniaturized numeral. */
+    building_clock_rect_t bricks[BUILDING_CLOCK_MAX_VISIBLE_BRICKS_PER_SECTION];
+    const uint8_t count = building_clock_section_visible_bricks(world->digit_work_areas[target].envelope, 8U, BUILDING_CLOCK_SECTION_TOP_BEAM, bricks);
+    for (uint8_t brick = 0U; brick < count; brick++)
+        draw_masonry_brick(r, bricks[brick], COLOR_MASONRY);
+    const int edge = d > 0 ? 116 : 108;
+    fill_rect(r, d > 0 ? 77 : edge, 152, d > 0 ? edge - 76 : 81 - (edge - 77), 4, COLOR_STEEL);
+    if (variant == 35U) {
+        worker->state = BUILDING_CLOCK_WORKER_WATCH;
+        worker->state_elapsed_ms = ms;
+        worker->observed_digit_id = target;
+        draw_worker_design(r, s, 0U, false, design);
+        return;
+    }
+    if (variant == 0U) {
+        review_worker_frame(r, s, 12U, 0U, design, ms);
+        return;
+    }
+    if (variant >= 8U) {
+        review_round_binoculars(r, s, variant - 7U, design, ms);
+        return;
+    }
+    const building_clock_draw_color_t skin = design == 0U ? COLOR_SKIN : (building_clock_draw_color_t){213, 153, 120, 255};
+    const unsigned extension = ms < 800U ? ms * 1000U / 800U : ms < 4000U ? 1000U : ms < 4800U ? (4800U - ms) * 1000U / 800U : 0U;
+    if (variant <= 3U) {
+        const int hand_x = x + d * 7, hand_y = y - 16;
+        const int length = 4 + (int)extension * 30 / 1000;
+        const int swing = ms < 2400U ? (review_triangle(ms, 800U, 4) - 2) * (2400 - (int)ms) / 2400 : 0;
+        const int bob_x = hand_x + swing, bob_y = hand_y + length;
+        const bool steady = variant == 2U && ms >= 1600U && ms < 3000U;
+        review_pose(r, s, design, x, y, variant == 3U ? 1 : 0, 7, -16, steady ? 7 : 4, steady ? -5 : -7, 0);
+        review_line(r, hand_x, hand_y, bob_x, bob_y, COLOR_ROPE);
+        fill_rect(r, bob_x - 1, bob_y, 3, 3, COLOR_STEEL);
+        fill_rect(r, bob_x, bob_y + 3, 1, 1, COLOR_WORKER);
+        fill_rect(r, hand_x - 2, hand_y - 1, 4, 2, COLOR_BOOTS);
+        if (steady)
+            fill_rect(r, hand_x - 1, y - 5, 3, 2, skin);
+        if (variant == 3U && ms >= 1200U && ms < 3600U)
+            fill_rect(r, x + d * 3, y - 15, 2, 1, COLOR_BOOTS); /* Squint along the line. */
+        return;
+    }
+    unsigned raised = ms < 600U ? ms * 1000U / 600U : ms < 4100U ? 1000U : ms < 4700U ? (4700U - ms) * 1000U / 600U : 0U;
+    const bool pointing = variant == 7U && ms >= 2400U && ms < 3400U;
+    if (pointing)
+        raised = 250U;
+    const int scan = variant == 6U && raised == 1000U ? review_triangle(ms - 600U, 1800U, 2) - 1 : 0;
+    const int tool_x = x + d * (4 + (int)raised * 3 / 1000), tool_y = y - 7 - (int)raised * 9 / 1000 + scan;
+    const int focus = variant == 5U && raised == 1000U ? (int)(ms / 240U % 2U) : 0;
+    review_pose(r, s, design, x, y, 0, pointing ? 11 : d * (tool_x - x), pointing ? -14 : tool_y - y + focus + 2, d * (tool_x - x) - 2, tool_y - y + 3, 0);
+    /* Two short barrels and pale blue objective lenses, at native pixel size. */
+    const int left = d > 0 ? tool_x - 2 : tool_x - 5, lens_x = d > 0 ? tool_x + 2 : tool_x - 5;
+    review_line(r, x + d * 2, y - 11, tool_x, tool_y + 4, COLOR_BOOTS);
+    fill_rect(r, left, tool_y - 2, 8, 3, COLOR_STEEL_DARK);
+    fill_rect(r, left, tool_y + 2, 8, 3, COLOR_STEEL_DARK);
+    fill_rect(r, tool_x - 1, tool_y, 3, 2, COLOR_BOOTS);
+    fill_rect(r, lens_x, tool_y - 2, 2, 3, COLOR_CRANE);
+    fill_rect(r, lens_x, tool_y + 2, 2, 3, COLOR_CRANE);
+    fill_rect(r, tool_x, tool_y + 3 + focus, 2, 2, skin);
+    assert((worker->facing == BUILDING_CLOCK_FACING_RIGHT) == (center.x >= x));
+}
+
 static void review_followup_frame(building_clock_surface_t* r, building_clock_scene_snapshot_t* s, const char* id, unsigned variant, unsigned view, unsigned ms) {
     const unsigned design = view == 0U ? 0U : 3U;
     if (strcmp(id, "E1") == 0)
@@ -278,6 +503,8 @@ static void review_followup_frame(building_clock_surface_t* r, building_clock_sc
         review_mouse_palette(r, s, variant, view, ms);
     else if (strcmp(id, "Q8") == 0)
         review_dangling_feet(r, s, variant, design, ms);
+    else if (strcmp(id, "Q15") == 0)
+        review_survey_equipment(r, s, variant == 0U ? 35U : 34U, view, ms);
     else
         review_writing(r, s, variant, design, ms);
 }

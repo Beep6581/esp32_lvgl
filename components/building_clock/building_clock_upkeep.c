@@ -1,6 +1,7 @@
 #include "building_clock_upkeep.h"
 #include "building_clock_accidents.h"
 #include "building_clock_events.h"
+#include "building_clock_geometry.h"
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -124,6 +125,7 @@ bool building_clock_ambient_advance(building_clock_simulation_t* s, const buildi
             s->incidental_due_ms[kind] = s->state.elapsed_ms + building_clock_event_delay(&s->worker_random, building_clock_event_defaults.interval_ms[kind]);
         }
     }
+    const uint8_t observed = w->incidental_kind == 0U ? building_clock_observation_digit(world, &s->state, w->position) : BUILDING_CLOCK_INVALID_ID;
     if (s->state.elapsed_ms >= s->incidental_due_ms[BUILDING_CLOCK_EVENT_TURN] &&
         (w->incidental_kind == 0U || w->incidental_kind != BUILDING_CLOCK_EVENT_BOTTLE + 1U || w->incidental_elapsed_ms >= 2300U)) {
         w->facing = w->facing == BUILDING_CLOCK_FACING_LEFT ? BUILDING_CLOCK_FACING_RIGHT : BUILDING_CLOCK_FACING_LEFT;
@@ -132,9 +134,19 @@ bool building_clock_ambient_advance(building_clock_simulation_t* s, const buildi
         s->incidental_due_ms[BUILDING_CLOCK_EVENT_TURN] = s->state.elapsed_ms + building_clock_event_delay(&s->worker_random, building_clock_event_defaults.interval_ms[BUILDING_CLOCK_EVENT_TURN]);
     }
     if (w->incidental_kind == 0U) {
+        if (w->state != BUILDING_CLOCK_WORKER_WATCH || w->observed_digit_id != observed)
+            w->state_elapsed_ms = 0U;
+        else
+            w->state_elapsed_ms += delta;
+        w->observed_digit_id = observed;
         w->state = BUILDING_CLOCK_WORKER_WATCH;
+        if (observed < BUILDING_CLOCK_DIGIT_COUNT) {
+            const building_clock_point_t target = building_clock_rect_center(world->digit_work_areas[observed].envelope);
+            w->facing = target.x < w->position.x ? BUILDING_CLOCK_FACING_LEFT : BUILDING_CLOCK_FACING_RIGHT;
+        }
         return true;
     }
+    w->observed_digit_id = BUILDING_CLOCK_INVALID_ID;
     static const building_clock_worker_state_kind_t poses[] = {BUILDING_CLOCK_WORKER_DRINK, BUILDING_CLOCK_WORKER_SMOKE, BUILDING_CLOCK_WORKER_REST};
     w->state = poses[w->incidental_kind - 1U];
     w->incidental_elapsed_ms = (uint16_t)(w->incidental_elapsed_ms + delta);

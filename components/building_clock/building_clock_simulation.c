@@ -176,6 +176,7 @@ static void clear_worker_route(building_clock_worker_t* worker) {
     worker->route_node_index = 0U;
     worker->route_purpose = BUILDING_CLOCK_WORKER_ROUTE_NONE;
     worker->evacuation_digit_id = BUILDING_CLOCK_INVALID_ID;
+    worker->observed_digit_id = BUILDING_CLOCK_INVALID_ID;
     memset(worker->route_node_ids, BUILDING_CLOCK_INVALID_ID, sizeof(worker->route_node_ids));
     memset(worker->route_edge_ids, BUILDING_CLOCK_INVALID_ID, sizeof(worker->route_edge_ids));
 }
